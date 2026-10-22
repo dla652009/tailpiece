@@ -1,0 +1,292 @@
+:root {
+  --paper: #fbfbf9;
+  --ink: #17191c;
+  --ink-soft: #5c6166;
+  --ink-faint: #8a9096;
+  --rule: rgba(23, 25, 28, 0.08);
+  --wash: rgba(23, 25, 28, 0.045);
+  --accent: #26415e;
+  --mark: #8e3226;
+  --ui: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --serif: "Source Serif 4", "Noto Serif SC", Georgia, serif;
+  --mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 13px/1.5 var(--ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.brand {
+  font-family: var(--serif);
+  font-size: 14px;
+  letter-spacing: 0.02em;
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.tab {
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tab:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+
+.tab.on {
+  background: var(--wash);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.note {
+  margin-left: auto;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+#stage {
+  height: calc(100% - 44px);
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  height: 100%;
+}
+
+.pane {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pane.side {
+  border-left: 1px solid var(--rule);
+  padding: 0 14px 14px;
+  overflow-y: auto;
+}
+
+.pane-head {
+  padding: 12px 0 8px;
+  color: var(--ink-faint);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.editor-host {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* --- CodeMirror --- */
+
+.cm-editor {
+  height: 100%;
+  font-family: var(--serif);
+  font-size: 16px;
+}
+
+.cm-editor.cm-focused {
+  outline: none;
+}
+
+.cm-scroller {
+  font-family: var(--serif);
+  line-height: 1.75;
+  padding: 24px 0 40vh;
+}
+
+.cm-content {
+  padding: 0 18px;
+  max-width: 34em;
+  margin: 0 auto;
+  caret-color: var(--accent);
+}
+
+.cm-line {
+  padding: 1px 0;
+}
+
+.cm-gutters {
+  border-right: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.cm-activeLine {
+  background: var(--wash);
+}
+
+.cm-activeLineGutter {
+  background: transparent;
+  color: var(--ink-soft);
+}
+
+.cm-selectionBackground,
+.cm-editor .cm-selectionBackground {
+  background: rgba(38, 65, 94, 0.14) !important;
+}
+
+.cm-cursor {
+  border-left-color: var(--accent) !important;
+}
+
+/* --- 侧栏控件 --- */
+
+.checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checks li {
+  margin-bottom: 10px;
+}
+
+.check {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.check input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.check b {
+  display: block;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.check em {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-faint);
+  font-style: normal;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.grid2 {
+  display: grid;
+  gap: 10px;
+}
+
+.log {
+  margin: 0;
+  padding: 9px 10px;
+  min-height: 120px;
+  max-height: 220px;
+  overflow: auto;
+  background: var(--wash);
+  border-radius: 3px;
+  color: var(--ink-soft);
+  font: 11.5px/1.6 var(--mono);
+  white-space: pre-wrap;
+}
+
+.log.tall {
+  max-height: 320px;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.btn {
+  padding: 6px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn:hover {
+  border-color: var(--ink-faint);
+  color: var(--ink);
+}
+
+.btn.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+
+.btn.primary:hover {
+  opacity: 0.9;
+  color: #fff;
+}
+
+.metrics {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.metrics th {
+  padding: 5px 0;
+  color: var(--ink-faint);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.metrics td {
+  padding: 5px 0 5px 12px;
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hint {
+  margin: 14px 0 0;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+  line-height: 1.7;
+}

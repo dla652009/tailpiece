@@ -1,0 +1,51 @@
+/* 设计令牌：唯一色彩来源。任何组件不得硬编码色值。 */
+:root {
+  --paper: #fbfbf9;
+  --ink: #17191c;
+  --ink-soft: #5c6166;
+  --ink-faint: #8a9096;
+  --rule: rgb(23 25 28 / 8%);
+  --wash: rgb(23 25 28 / 4.5%);
+  --accent: #26415e;
+  --mark: #8e3226;
+
+  --font-serif: "Source Serif 4", "Noto Serif SC", "Songti SC", serif;
+  --font-sans: Inter, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur: 150ms;
+  --titlebar-h: 32px;
+  --measure-zh: 34em;
+  --measure-en: 68ch;
+}
+
+/* 窄窗退化：先收页边，再让掉行号（DESIGN §8.1） */
+@media (width < 1100px) {
+  :root {
+    --measure-zh: 30em;
+  }
+}
+
+@media (width < 640px) {
+  :root {
+    --measure-zh: calc(100vw - 4rem);
+  }
+}
+
+body.dark {
+  --paper: #111214;
+  --ink: #e8e6e1;
+  --ink-soft: #9aa0a6;
+  --ink-faint: #6b7176;
+  --rule: rgb(232 230 225 / 10%);
+  --wash: rgb(232 230 225 / 6%);
+  --accent: #c09659;
+  --mark: #a85447;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur: 0ms;
+  }
+}

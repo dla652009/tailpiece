@@ -1,0 +1,10 @@
+node_modules/
+dist/
+target/
+**/gen/schemas/
+*.tmp
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/

@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tailpiece · 视觉静态稿 01</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Noto+Serif+SC:wght@400;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#FBFBF9;
+    --ink:#17191C;
+    --ink-soft:#5C6166;
+    --ink-faint:#8A9096;
+    --rule:rgba(23,25,28,.08);
+    --rule-strong:rgba(23,25,28,.16);
+    --wash:rgba(23,25,28,.045);
+    --accent:#26415E;
+    --mark:#8E3226;
+
+    --serif:"Source Serif 4","Noto Serif SC","Source Han Serif SC","Songti SC",Georgia,serif;
+    --sans:"Inter","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    --mono:"JetBrains Mono","SF Mono",Consolas,"Noto Sans Mono CJK SC",monospace;
+
+    --gutter:10.5rem;
+    --fade:120ms;
+    --ease:cubic-bezier(.2,0,0,1);
+  }
+  body.dark{
+    --paper:#111214;
+    --ink:#E8E6E1;
+    --ink-soft:#9AA0A6;
+    --ink-faint:#6B7176;
+    --rule:rgba(232,230,225,.10);
+    --rule-strong:rgba(232,230,225,.20);
+    --wash:rgba(232,230,225,.06);
+    --accent:#C09659;
+    --mark:#A85447;
+  }
+
+  *{box-sizing:border-box}
+  html{scroll-behavior:auto}
+  body{
+    margin:0;background:var(--paper);color:var(--ink);
+    font:400 17px/1.75 var(--serif);
+    -webkit-font-smoothing:antialiased;
+    transition:background var(--fade) var(--ease), color var(--fade) var(--ease);
+  }
+  ::selection{background:color-mix(in srgb,var(--accent) 18%,transparent)}
+  ::-webkit-scrollbar{width:11px;height:11px}
+  ::-webkit-scrollbar-thumb{background:var(--rule-strong);border:4px solid var(--paper);border-radius:99px}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  /* ── 标题栏：只有两个字和一把钥匙 ───────────── */
+  .bar{
+    position:fixed;inset:0 0 auto 0;height:38px;z-index:20;
+    display:flex;align-items:center;justify-content:space-between;
+    padding:0 16px;background:var(--paper);
+    border-bottom:1px solid var(--rule);
+    font:400 12px/1 var(--sans);color:var(--ink-faint);
+    transition:background var(--fade) var(--ease);
+  }
+  .bar .name{font-family:var(--serif);font-size:13px;letter-spacing:.01em}
+  .bar .name i{font-style:normal;color:var(--mark);opacity:0;margin-left:3px;transition:opacity var(--fade)}
+  body.dirty .bar .name i{opacity:1}
+  .bar .tools{display:flex;gap:16px;align-items:center}
+  .bar button{
+    appearance:none;background:none;border:0;padding:0;cursor:pointer;
+    font:inherit;color:var(--ink-faint);
+    transition:color var(--fade) var(--ease);
+  }
+  .bar button:hover{color:var(--ink)}
+  .bar kbd{font-family:var(--mono);font-size:11px;letter-spacing:.06em}
+
+  /* ── 版心 ───────────────────────────────────── */
+  .sheet{padding:38px 0 42vh}
+  .doc{
+    position:relative;max-width:34em;margin:0 auto;padding:4.5rem 0 0;
+  }
+  .doc > *{position:relative}
+
+  h1{font-size:2rem;line-height:1.3;font-weight:600;letter-spacing:-.012em;margin:0 0 1.1em}
+  .lead{color:var(--ink-soft);font-size:1.06rem;margin-bottom:2.6em}
+  h2{font-size:1.28rem;font-weight:600;letter-spacing:-.005em;margin:2.6em 0 .75em}
+  h3{font-size:1.06rem;font-weight:600;margin:1.9em 0 .5em}
+  p{margin:0 0 1.15em}
+  a{color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+  a:hover{text-decoration-color:var(--accent)}
+  strong{font-weight:600}
+  em{font-style:italic;color:var(--ink-soft)}
+
+  blockquote{
+    margin:1.8em 0;padding:0 0 0 1.3em;
+    border-left:1px solid var(--rule-strong);
+    color:var(--ink-soft);
+  }
+  blockquote cite{display:block;margin-top:.6em;font:400 12px/1.5 var(--sans);color:var(--ink-faint);font-style:normal}
+
+  code{font:.86em var(--mono);background:var(--wash);padding:.12em .34em;border-radius:2px}
+  pre{
+    margin:1.5em 0;padding:.9em 1.1em;overflow:auto;
+    background:var(--wash);border-left:1px solid var(--rule-strong);
+    font:.8rem/1.65 var(--mono);color:var(--ink-soft);
+  }
+  pre code{background:none;padding:0;font:inherit;color:inherit}
+  pre .k{color:var(--accent)}
+  pre .c{color:var(--ink-faint)}
+
+  ul,ol{margin:0 0 1.2em;padding-left:1.35em}
+  li{margin-bottom:.35em}
+  li::marker{color:var(--ink-faint)}
+
+  table{width:100%;border-collapse:collapse;margin:1.6em 0;font-size:.92em}
+  th{font:400 11px/1 var(--sans);letter-spacing:.08em;color:var(--ink-faint);text-align:left;padding:0 0 .7em;border-bottom:1px solid var(--rule-strong)}
+  td{padding:.62em 0;border-bottom:1px solid var(--rule);vertical-align:top}
+  td:first-child{color:var(--ink-soft)}
+  td.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.92em}
+
+  /* ── 页边：唯一放结构的地方 ─────────────────── */
+  .ln{
+    position:absolute;right:100%;margin-right:1.5rem;top:.35em;
+    font:400 11px/1 var(--mono);color:var(--ink-faint);
+    font-variant-numeric:tabular-nums;
+    opacity:0;transition:opacity var(--fade) var(--ease);
+    user-select:none;pointer-events:none;
+  }
+  .b:hover .ln{opacity:.45}
+  .b.current .ln{opacity:1}
+
+  .ol{
+    position:absolute;left:100%;margin-left:1.9rem;width:11rem;
+    font:400 11.5px/1.5 var(--sans);color:var(--ink-faint);
+    opacity:.4;transition:opacity 200ms var(--ease),color 200ms var(--ease);
+    cursor:pointer;user-select:none;
+  }
+  .ol:hover{opacity:1}
+  .ol.lv3{margin-left:2.5rem;width:10rem}
+  .ol::before{
+    content:"";position:absolute;left:-.9rem;top:.55em;width:.55rem;height:1px;
+    background:currentColor;opacity:.5;
+  }
+  .ol.on{opacity:1;color:var(--ink)}
+  .ol.on::before{width:1.1rem;left:-1.4rem;opacity:1}
+
+  .dp{ /* 页边深标：段落位置的刻度 */
+    position:absolute;right:100%;margin-right:1.5rem;width:3px;height:1px;
+    background:var(--ink);opacity:0;
+  }
+
+  /* 尾花 */
+  .fleuron{display:flex;justify-content:center;margin:3.2em 0}
+  .fleuron svg{width:26px;height:13px;color:var(--ink);opacity:.14}
+
+  /* 光标 */
+  .caret{
+    display:inline-block;width:1px;height:1.05em;vertical-align:-.16em;margin-left:1px;
+    background:var(--mark);animation:blink 1.1s steps(1) infinite;
+  }
+  @keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+
+  /* 专注模式 */
+  body.focus .doc > .b{opacity:.32;transition:opacity 220ms var(--ease)}
+  body.focus .doc > .b.current{opacity:1}
+
+  /* ── 命令面板 ───────────────────────────────── */
+  .veil{
+    position:fixed;inset:0;z-index:40;display:none;
+    background:color-mix(in srgb,var(--ink) 8%,transparent);
+  }
+  .veil.open{display:block}
+  .palette{
+    position:absolute;top:15vh;left:50%;transform:translateX(-50%);
+    width:min(30rem,calc(100vw - 3rem));background:var(--paper);
+    border:1px solid var(--rule-strong);
+    box-shadow:0 30px 60px -40px rgba(0,0,0,.45);
+  }
+  .palette input{
+    width:100%;appearance:none;border:0;border-bottom:1px solid var(--rule);
+    background:none;color:var(--ink);padding:.85rem 1rem;
+    font:400 14px/1.4 var(--sans);outline:none;
+  }
+  .palette ul{list-style:none;margin:0;padding:.4rem 0}
+  .palette li{
+    display:flex;justify-content:space-between;gap:1rem;
+    margin:0;padding:.55rem 1rem;font:400 13px/1.4 var(--sans);
+    color:var(--ink-soft);cursor:pointer;
+  }
+  .palette li span{color:var(--ink-faint);font-family:var(--mono);font-size:11px}
+  .palette li.sel{background:var(--wash);color:var(--ink)}
+
+  @media (max-width:1100px){
+    :root{--gutter:3rem}
+    .ol,.dp{display:none}
+    .ln{margin-right:.9rem}
+  }
+  @media (max-width:640px){
+    body{font-size:16px}
+    .doc{padding-left:1.2rem;padding-right:1.2rem}
+    .ln{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important}
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="name">页边的用法<i>·</i></div>
+  <div class="tools">
+    <button id="btn-focus" title="专注模式">专注</button>
+    <button id="btn-theme" title="切换纸色">夜墨</button>
+    <button id="btn-pal" title="命令面板"><kbd>⌘K</kbd></button>
+  </div>
+</header>
+
+<main class="sheet">
+<article class="doc" id="doc">
+
+  <h1 class="b">页边的用法</h1>
+  <p class="b lead">正文永远是干净的，一切结构都住在页边。行号、大纲、保存状态、章节的收尾——它们不该出现在工具条上，也不该出现在侧栏里。</p>
+
+  <h2 class="b">结构不该靠边栏争取注意力</h2>
+  <p class="b">写作界面有两种常见做法。一种是围着正文砌一圈：侧栏、标签页、图标条、状态栏。另一种是什么都不放，干净，但也就没有结构了，写长文时只能靠滚。两者都假设结构必须占据空间。</p>
+  <p class="b">页边给了第三条路。在纸上，页边从来是空的，但它一直是排版最忙的地方：行号、眉批、章头、脚注、校勘的符号，全在那里。它忙，却从不打断阅读，因为它不占据版心。我们只是把这个古老的分工搬回屏幕。<span class="caret"></span></p>
+
+  <blockquote class="b">
+    印刷应该像一只水晶杯，透明得让人忘记它的存在，只看见酒。
+    <cite>— Beatrice Warde《水晶杯》，1932</cite>
+  </blockquote>
+
+  <h2 class="b">行号是位置的指针，不是标尺</h2>
+  <p class="b">传统行号常显、等宽，用来定位，像一把尺子挂在左边。可写作时你需要的不是尺子，是「我现在在这儿」。所以这里的行号默认不可见，鼠标进到哪一段，那一段的号才浮上来——它是指针，不是刻度。</p>
+  <p class="b">同一件事在右侧是另一副样子。每个标题在页边留一道短横：那不是目录，是<strong>结构在纸上的位置</strong>。滚动时它跟着标题走，你看见的是文章的骨架，不是一列可点的链接。</p>
+
+  <h3 class="b">为什么不做浮动目录</h3>
+  <p class="b">浮动目录要占用一块固定的地方，而且和正文永远对不上——你在第三屏，目录还停在第一屏。让标记贴着自己的标题，位置天然正确，也就不需要任何同步逻辑。少一个组件，少一类 bug。</p>
+
+  <h2 class="b">代码块也不做卡片</h2>
+  <p class="b">圆角加深色的代码块，是把网页世界的语法搬进文档。排版的办法更省：一根竖线、等宽字、留白。它安静，但你一眼认得出这是代码。</p>
+  <pre class="b"><code><span class="c">// 文件读写只走自定义 command，前端不持有 fs 权限</span>
+<span class="k">#[tauri::command]</span>
+async fn write_text_file(path: String, text: String) -&gt; Result&lt;(), String&gt; {
+    let tmp = format!("{}.tmp", path);
+    tokio::fs::write(&amp;tmp, text).await.map_err(|e| e.to_string())?;
+    tokio::fs::rename(&amp;tmp, &amp;path).await.map_err(|e| e.to_string())?;
+    Ok(())
+}</code></pre>
+
+  <h2 class="b">一条线、一档墨，已经够用</h2>
+  <p class="b">整个界面只有两种分隔手段：一像素的细线，以及墨色的深浅。没有阴影，没有第二层底色，没有圆角卡片。需要强调的地方，靠位置和留白，而不是靠框住它。</p>
+  <table class="b">
+    <thead><tr><th>元素</th><th>位置</th><th>墨色</th></tr></thead>
+    <tbody>
+      <tr><td>行号</td><td>左页边</td><td class="mono">0 → 100%</td></tr>
+      <tr><td>结构标记</td><td>右页边</td><td class="mono">40 → 100%</td></tr>
+      <tr><td>尾花</td><td>节末居中</td><td class="mono">14%</td></tr>
+      <tr><td>保存态</td><td>标题栏</td><td class="mono">一点朱</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="b">四种不要做的做法</h2>
+  <ul class="b">
+    <li>不要用卡片和阴影做分隔——那是网页的语法，不是排版的语法。</li>
+    <li>不要让工具栏常驻。格式操作走快捷键和命令面板，写完就消失。</li>
+    <li>不要给每个元素都加 hover 位移。动效只回答动作，不表演。</li>
+    <li>不要用暖米色纸底加高对比衬线。那套配方已经被用得太多，一眼就认得出。</li>
+  </ul>
+
+  <div class="fleuron">
+    <svg viewBox="0 0 26 13" fill="currentColor" aria-hidden="true">
+      <path d="M13 0c1.9 3.4 4.6 5.1 4.6 6.5S15 9.6 13 13c-2-3.4-4.6-5.1-4.6-6.5S11.1 3.4 13 0z"/>
+      <circle cx="3" cy="6.5" r="1.2"/><circle cx="23" cy="6.5" r="1.2"/>
+    </svg>
+  </div>
+
+</article>
+</main>
+
+<div class="veil" id="veil">
+  <div class="palette" role="dialog" aria-label="命令面板">
+    <input id="pal-input" placeholder="输入命令、文件名或标题…" autocomplete="off" spellcheck="false">
+    <ul id="pal-list">
+      <li data-act="theme">切换纸色<span>⌘⇧L</span></li>
+      <li data-act="focus">专注模式<span>⌘⇧F</span></li>
+      <li data-act="export">导出 HTML<span>⌘E</span></li>
+      <li data-act="open">打开文件…<span>⌘O</span></li>
+      <li data-act="about">关于 Tailpiece<span>—</span></li>
+    </ul>
+  </div>
+</div>
+
+<script>
+(function(){
+  const doc  = document.getElementById('doc');
+  const body = document.body;
+
+  // ── 给每个块排行号（页边左） ──────────────────
+  const blocks = [...doc.children].filter(el => !el.classList.contains('fleuron'));
+  blocks.forEach((el, i) => {
+    el.classList.add('b');
+    const n = document.createElement('span');
+    n.className = 'ln';
+    n.textContent = (i + 1) * 3;
+    el.appendChild(n);
+  });
+  blocks[3].classList.add('current');
+
+  // ── 结构标记贴住自己的标题（页边右） ──────────
+  const marks = [];
+  doc.querySelectorAll('h2, h3').forEach(h => {
+    const m = document.createElement('div');
+    m.className = 'ol' + (h.tagName === 'H3' ? ' lv3' : '');
+    m.textContent = h.textContent;
+    m.style.top = h.offsetTop + 'px';
+    doc.appendChild(m);
+    m.addEventListener('click', () => h.scrollIntoView({block:'center'}));
+    marks.push({el:m, top:h.offsetTop});
+  });
+
+  // ── 滚动时点亮最近的一道 ──────────────────────
+  let ticking = false;
+  window.addEventListener('scroll', () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      const probe = window.scrollY + 180;
+      let on = null;
+      for (const m of marks) if (m.top < probe) on = m.el;
+      marks.forEach(m => m.el.classList.toggle('on', m.el === on));
+      ticking = false;
+    });
+  }, {passive:true});
+  window.dispatchEvent(new Event('scroll'));
+
+  // ── 点段落切换「当前块」 ──────────────────────
+  doc.addEventListener('click', e => {
+    const b = e.target.closest('.b');
+    if (!b) return;
+    blocks.forEach(x => x.classList.toggle('current', x === b));
+  });
+
+  // ── 主题 ─────────────────────────────────────
+  const btnTheme = document.getElementById('btn-theme');
+  function toggleTheme(){
+    body.classList.toggle('dark');
+    btnTheme.textContent = body.classList.contains('dark') ? '纸色' : '夜墨';
+  }
+  btnTheme.onclick = toggleTheme;
+
+  // ── 专注 ─────────────────────────────────────
+  const btnFocus = document.getElementById('btn-focus');
+  function toggleFocus(){
+    body.classList.toggle('focus');
+    btnFocus.textContent = body.classList.contains('focus') ? '正常' : '专注';
+  }
+  btnFocus.onclick = toggleFocus;
+
+  // ── 命令面板 ─────────────────────────────────
+  const veil = document.getElementById('veil');
+  const input = document.getElementById('pal-input');
+  const list  = document.getElementById('pal-list');
+  let sel = 0;
+  const items = () => [...list.querySelectorAll('li')];
+
+  function paint(){
+    items().forEach((li, i) => li.classList.toggle('sel', i === sel));
+  }
+  function openPal(){
+    veil.classList.add('open');
+    input.value = '';
+    items().forEach(li => li.style.display = '');
+    sel = 0; paint(); input.focus();
+  }
+  function closePal(){ veil.classList.remove('open'); }
+
+  function run(act){
+    if (act === 'theme') toggleTheme();
+    if (act === 'focus') toggleFocus();
+    closePal();
+  }
+  items().forEach(li => li.onclick = () => run(li.dataset.act));
+
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    items().forEach(li => {
+      li.style.display = li.textContent.toLowerCase().includes(q) ? '' : 'none';
+    });
+    sel = 0; paint();
+  });
+  input.addEventListener('keydown', e => {
+    const vis = items().filter(li => li.style.display !== 'none');
+    if (e.key === 'Escape') return closePal();
+    if (e.key === 'ArrowDown'){ e.preventDefault(); sel = Math.min(sel+1, vis.length-1); items().forEach(li=>li.classList.remove('sel')); vis.forEach((li,i)=>li.classList.toggle('sel', i===sel)); }
+    if (e.key === 'ArrowUp'){ e.preventDefault(); sel = Math.max(sel-1, 0); items().forEach(li=>li.classList.remove('sel')); vis.forEach((li,i)=>li.classList.toggle('sel', i===sel)); }
+    if (e.key === 'Enter'){ const t = vis[sel]; if (t) run(t.dataset.act); }
+  });
+  veil.addEventListener('click', e => { if (e.target === veil) closePal(); });
+  document.getElementById('btn-pal').onclick = openPal;
+
+  // ── 未保存的朱点：输入时亮起，停笔后熄灭 ──────
+  let dirtyTimer = null;
+  document.addEventListener('keydown', () => {
+    body.classList.add('dirty');
+    clearTimeout(dirtyTimer);
+    dirtyTimer = setTimeout(() => body.classList.remove('dirty'), 900);
+  });
+
+  document.addEventListener('keydown', e => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === 'k'){ e.preventDefault(); openPal(); }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'f'){ e.preventDefault(); toggleFocus(); }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'l'){ e.preventDefault(); toggleTheme(); }
+  });
+})();
+</script>
+</body>
+</html>
