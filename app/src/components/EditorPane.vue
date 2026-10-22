@@ -5,12 +5,18 @@ import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { setFocusMode } from '../editor/blocks'
+import { createDecoratorExtension } from '../editor/decorate'
+import { inlineSpanRules } from '../editor/decorate/inline'
 import { closeFindCommand, findStatus, openFindCommand, setFindActive, syncFindStatus } from '../editor/find'
 import { collectHeadings } from '../editor/headings'
+import { blockSpanRules } from '../editor/rules/block'
 import { createEditorExtensions } from '../editor/setup'
+import { imageWidgetRules } from '../editor/widgets/image'
+import { tableWidgetRules } from '../editor/widgets/table'
+import { createImagePasteExtension } from '../lib/paste'
 import FindBar from './FindBar.vue'
 
-const props = defineProps<{ doc: string, focus?: boolean }>()
+const props = defineProps<{ doc: string, focus?: boolean, path?: string | null }>()
 const emit = defineEmits<{
   change: [value: string]
   ready: []
@@ -36,6 +42,13 @@ function emitHeadings() {
 function buildExtensions(): Extension[] {
   return [
     ...createEditorExtensions(),
+    // 装饰器内核：只扫可见行；块级规则（引用/列表/分割线/任务）→ 行内规则 → 部件（图片/表格）
+    createDecoratorExtension({
+      spans: [...blockSpanRules, ...inlineSpanRules],
+      widgets: [...imageWidgetRules, ...tableWidgetRules],
+    }),
+    // 粘贴图片：落盘到文档同级 assets/ 再插入相对路径；未保存的文档直接放弃
+    createImagePasteExtension({ docPath: () => props.path ?? null }),
     EditorView.updateListener.of((update) => {
       if (applying)
         return

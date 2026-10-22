@@ -347,6 +347,7 @@ watch([path, dark, focus, recent], persist, { deep: true })
         ref="editor"
         :doc="doc"
         :focus="focus"
+        :path="path"
         @change="(v) => (doc = v)"
         @headings="(list) => (headings = list)"
       />

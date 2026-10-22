@@ -1,0 +1,104 @@
+/*
+ * 装饰器产出的块级类名样式。
+ * 行内类（md-strong/md-em/md-link/md-h*）在 editor/decorate/style.ts 里，
+ * 这里只放「整行 style span」的块级外观：引用、列表、任务框、分割线、代码块。
+ * 规矩：只用 var(--token)；只用 1px 细线；不加阴影、不加圆角、不加第二层底色。
+ */
+
+/* 引用：一道竖线 + 退半格，颜色降一档。
+   竖线用 border-left，靠行内 padding 撑出缩进；不使用背景色，保持单一表面。 */
+.md-quote {
+  color: var(--ink-soft);
+  border-left: 2px solid var(--rule);
+  padding-left: 0.9em;
+  margin-left: -0.1em;
+}
+
+/* 列表：层级缩进。级别由规则给出的 md-li-{1..4} / md-oli-{1..4} 决定，
+   每级 1.4em；符号本身不隐藏（结构的锚点），只压暗。 */
+.md-li-2,
+.md-oli-2 {
+  padding-left: 1.4em;
+}
+
+.md-li-3,
+.md-oli-3 {
+  padding-left: 2.8em;
+}
+
+.md-li-4,
+.md-oli-4 {
+  padding-left: 4.2em;
+}
+
+.md-li-mark,
+.md-oli-mark {
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 任务框：方框用整行 mark 的 ::before 画（[ ] 三个字符已被 hide 掉，
+   hide 是空 replace，不产生任何 DOM，所以不能挂在隐藏区间上画）。
+   未完成 = 空心方框；完成 = 实心方框 + 正文压暗划线。 */
+.md-task-todo::before,
+.md-task-done::before {
+  content: '';
+  display: inline-block;
+  width: 0.72em;
+  height: 0.72em;
+  margin-right: 0.5em;
+  vertical-align: -0.06em;
+  border: 1px solid var(--ink-faint);
+}
+
+.md-task-done::before {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.md-task-done {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+  text-decoration-color: var(--rule);
+}
+
+/* 分割线：把 `---` 三个字符涂透明，再用一道 1px 细线顶替它。
+   用 ::after 而不是背景渐变，避免出现「第二条线」的视觉噪声。 */
+.md-hr {
+  color: transparent;
+  position: relative;
+}
+
+.md-hr::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto 0;
+  border-top: 1px solid var(--rule);
+}
+
+/* 围栏代码块：围栏行（md-fence）与块内行（md-codeblock）共用一套外观。
+   纵向 padding 只影响绘制、不影响行盒高度（行内元素的上下 padding 不参与排版），
+   所以相邻行的底色能拼成连续的一片，中间不留缝。 */
+.md-fence,
+.md-codeblock {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: var(--wash);
+  padding: 0.45em 0;
+}
+
+.md-fence {
+  color: var(--ink-faint);
+}
+
+.md-codeblock {
+  color: var(--ink);
+}
+
+/* 块首/块尾各补半格横向留白；用 :first-child 不成立（每行都是独立 mark），
+   所以横向 padding 直接给满行，靠 font-mono 的自然缩进读起来是齐的。 */
+.md-fence,
+.md-codeblock {
+  padding-left: 0.9em;
+  padding-right: 0.9em;
+}
