@@ -1,7 +1,13 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::Manager;
+use std::sync::Mutex;
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Runtime};
+
+/// 主窗口 label，和 tauri.conf.json 对齐
+const WINDOW_LABEL: &str = "main";
+/// 最近文件上限。前端 pushRecent 也按 12 条裁，这里只是兜底
+const RECENT_MAX: usize = 12;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -11,12 +17,85 @@ pub struct FileEntry {
     is_dir: bool,
 }
 
-#[derive(Serialize, Deserialize, Default)]
+/// 一条最近打开记录，字段与 src/shared/contracts.ts 的 RecentFile 一一对应
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RecentFile {
+    pub path: String,
+    pub name: String,
+    /// 毫秒时间戳，越大越新
+    pub at: f64,
+}
+
+/// 窗口几何（逻辑像素），字段与 contracts.ts 的 WindowState 一一对应
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WindowState {
+    pub w: f64,
+    pub h: f64,
+    pub x: f64,
+    pub y: f64,
+    pub maximized: bool,
+}
+
+/// 持久化偏好。旧版本写的配置缺字段时全部落到 default，不会反序列化失败。
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Prefs {
-    last_file: Option<String>,
-    dark: bool,
-    focus: bool,
+    pub last_file: Option<String>,
+    pub dark: bool,
+    pub focus: bool,
+    pub recent: Vec<RecentFile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowState>,
+    pub find_regex: bool,
+}
+
+/// savePrefs 的入参：只带要改的字段，缺的沿用磁盘旧值。
+/// 用 Option<Option<T>> 区分「字段没发」（外层 None）和「显式发 null」（Some(None)）。
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct PrefsPatch {
+    #[serde(default, deserialize_with = "some_option")]
+    last_file: Option<Option<String>>,
+    dark: Option<bool>,
+    focus: Option<bool>,
+    recent: Option<Vec<RecentFile>>,
+    #[serde(default, deserialize_with = "some_option")]
+    window: Option<Option<WindowState>>,
+    find_regex: Option<bool>,
+}
+
+/// 让 Option<Option<T>> 能把 JSON null 反序列化成 Some(None)
+fn some_option<'de, T, D>(de: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Option::<T>::deserialize(de).map(Some)
+}
+
+impl PrefsPatch {
+    fn apply(self, base: &mut Prefs) {
+        if let Some(last_file) = self.last_file {
+            base.last_file = last_file;
+        }
+        if let Some(dark) = self.dark {
+            base.dark = dark;
+        }
+        if let Some(focus) = self.focus {
+            base.focus = focus;
+        }
+        if let Some(recent) = self.recent {
+            base.recent = recent;
+        }
+        if let Some(window) = self.window {
+            base.window = window;
+        }
+        if let Some(find_regex) = self.find_regex {
+            base.find_regex = find_regex;
+        }
+    }
 }
 
 #[tauri::command]
@@ -91,7 +170,7 @@ fn export_html(path: String, html: String) -> Result<(), String> {
     atomic_write(Path::new(&path), html.as_bytes())
 }
 
-fn prefs_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+fn prefs_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_config_dir()
@@ -100,20 +179,58 @@ fn prefs_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("prefs.json"))
 }
 
-#[tauri::command]
-fn load_prefs(app: tauri::AppHandle) -> Result<Prefs, String> {
-    let file = prefs_path(&app)?;
-    match fs::read_to_string(&file) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("配置损坏：{e}")),
-        Err(_) => Ok(Prefs::default()),
+/// 解析偏好。空文件当默认值；坏 JSON 由调用方兜底。
+fn parse_prefs(text: &str) -> Result<Prefs, serde_json::Error> {
+    if text.trim().is_empty() {
+        return Ok(Prefs::default());
+    }
+    serde_json::from_str(text)
+}
+
+/// 读偏好：文件不存在、空文件、坏 JSON 都退化成默认值，旧配置绝不能把应用打挂。
+/// 坏 JSON 先挪成 prefs.json.bak 留档，方便事后查，也避免下次保存踩着坏文件。
+fn read_prefs_file(file: &Path) -> Result<Prefs, String> {
+    let text = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(_) => return Ok(Prefs::default()),
+    };
+    match parse_prefs(&text) {
+        Ok(mut prefs) => {
+            normalize_prefs(&mut prefs);
+            Ok(prefs)
+        }
+        Err(_) => {
+            let _ = fs::rename(file, file.with_extension("json.bak"));
+            Ok(Prefs::default())
+        }
     }
 }
 
+fn write_prefs(file: &Path, prefs: &Prefs) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(prefs).map_err(|e| format!("序列化配置失败：{e}"))?;
+    atomic_write(file, text.as_bytes())
+}
+
+/// 兜底裁剪：路径空的记录丢掉，最近列表不超过上限
+fn normalize_prefs(prefs: &mut Prefs) {
+    prefs.recent.retain(|item| !item.path.is_empty());
+    prefs.recent.truncate(RECENT_MAX);
+}
+
 #[tauri::command]
-fn save_prefs(app: tauri::AppHandle, prefs: Prefs) -> Result<(), String> {
+fn load_prefs(app: AppHandle) -> Result<Prefs, String> {
+    read_prefs_file(&prefs_path(&app)?)
+}
+
+/// 配置只做补丁式写入：前端漏发的字段（比如只关心 dark 的老调用）沿用磁盘旧值，
+/// 不会把 recent / window 一起清掉。
+#[tauri::command]
+fn save_prefs(app: AppHandle, prefs: PrefsPatch) -> Result<(), String> {
     let file = prefs_path(&app)?;
-    let text = serde_json::to_string_pretty(&prefs).map_err(|e| e.to_string())?;
-    atomic_write(&file, text.as_bytes())
+    let mut merged = read_prefs_file(&file)?;
+    prefs.apply(&mut merged);
+    normalize_prefs(&mut merged);
+    write_prefs(&file, &merged)
 }
 
 #[tauri::command]
@@ -124,10 +241,232 @@ fn app_info() -> Result<serde_json::Value, String> {
     }))
 }
 
+/// Rust 侧记住的窗口几何。最大化时 inner_size 拿到的是屏幕尺寸，
+/// 所以这里只存"正常态"的大小与位置，最大化单独记个标志位。
+#[derive(Default)]
+struct WindowMemory(Mutex<Option<WindowState>>);
+
+impl WindowMemory {
+    fn snapshot(&self) -> Option<WindowState> {
+        self.0.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    fn set(&self, state: WindowState) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = Some(state);
+        }
+    }
+
+    /// 把标志位合并进已记住的几何（没有几何就不动）
+    fn mark_maximized(&self, maximized: bool) {
+        if let Ok(mut slot) = self.0.lock() {
+            if let Some(state) = slot.as_mut() {
+                state.maximized = maximized;
+            }
+        }
+    }
+}
+
+/// setup 拿到的是 WebviewWindow，窗口事件里给的是 Window，两边几何 API 同名但不是同一个类型，
+/// 用这层薄封装把差异挡在外面。
+trait WindowOps {
+    /// 当前窗口几何（逻辑像素）。最大化时读到的不是窗口本身的大小，别当正常态用。
+    fn geometry(&self) -> Option<WindowState>;
+    fn maximized(&self) -> bool;
+    /// 各屏幕的逻辑坐标矩形 (x, y, w, h)：物理像素除以各自缩放比例
+    fn screens(&self) -> Vec<(f64, f64, f64, f64)>;
+    fn apply_size(&self, w: f64, h: f64);
+    fn apply_position(&self, x: f64, y: f64);
+    fn apply_maximize(&self);
+}
+
+macro_rules! impl_window_ops {
+    ($($ty:ident),+ $(,)?) => {
+        $(
+            impl<R: Runtime> WindowOps for tauri::$ty<R> {
+                fn geometry(&self) -> Option<WindowState> {
+                    let scale = self.scale_factor().ok()?;
+                    if !(scale.is_finite() && scale > 0.0) {
+                        return None;
+                    }
+                    let pos = self.outer_position().ok()?;
+                    let size = self.inner_size().ok()?;
+                    Some(WindowState {
+                        w: f64::from(size.width) / scale,
+                        h: f64::from(size.height) / scale,
+                        x: f64::from(pos.x) / scale,
+                        y: f64::from(pos.y) / scale,
+                        maximized: false,
+                    })
+                }
+
+                fn maximized(&self) -> bool {
+                    self.is_maximized().unwrap_or(false)
+                }
+
+                fn screens(&self) -> Vec<(f64, f64, f64, f64)> {
+                    self.available_monitors()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|monitor| {
+                            let scale = monitor.scale_factor();
+                            let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+                            let pos = monitor.position();
+                            let size = monitor.size();
+                            (
+                                f64::from(pos.x) / scale,
+                                f64::from(pos.y) / scale,
+                                f64::from(size.width) / scale,
+                                f64::from(size.height) / scale,
+                            )
+                        })
+                        .collect()
+                }
+
+                fn apply_size(&self, w: f64, h: f64) {
+                    let _ = self.set_size(LogicalSize::new(w, h));
+                }
+
+                fn apply_position(&self, x: f64, y: f64) {
+                    let _ = self.set_position(LogicalPosition::new(x, y));
+                }
+
+                fn apply_maximize(&self) {
+                    let _ = self.maximize();
+                }
+            }
+        )+
+    };
+}
+
+impl_window_ops!(Window, WebviewWindow);
+
+/// 窗口移动/缩放时刷新记忆：正常态记几何，最大化/最小化只翻标志位
+fn observe_window(window: &dyn WindowOps, memory: &WindowMemory) {
+    if !window.maximized() {
+        if let Some(state) = window.geometry() {
+            memory.set(state);
+        }
+        return;
+    }
+    memory.mark_maximized(true);
+}
+
+/// 关窗时定稿：正常态几何 + 当前最大化标志
+fn capture_window(window: &dyn WindowOps, memory: &WindowMemory) -> Option<WindowState> {
+    let maximized = window.maximized();
+    let mut state = memory.snapshot();
+    if state.is_none() && !maximized {
+        state = window.geometry();
+    }
+    state.map(|mut state| {
+        state.maximized = maximized;
+        state
+    })
+}
+
+fn persist_window_state(app: &AppHandle, state: &WindowState) -> Result<(), String> {
+    let file = prefs_path(app)?;
+    let mut prefs = read_prefs_file(&file)?;
+    prefs.window = Some(state.clone());
+    write_prefs(&file, &prefs)
+}
+
+/// 挡住明显是垃圾的历史数据（坏配置、跨机器、显示器拔掉）
+fn sanitize_window_state(state: WindowState) -> Option<WindowState> {
+    let finite = [state.w, state.h, state.x, state.y]
+        .iter()
+        .all(|value| value.is_finite());
+    if !finite || state.w < 200.0 || state.h < 150.0 || state.w > 20_000.0 || state.h > 20_000.0 {
+        return None;
+    }
+    if state.x.abs() > 100_000.0 || state.y.abs() > 100_000.0 {
+        return None;
+    }
+    Some(state)
+}
+
+/// 至少留 80×40 逻辑像素在屏内才还原位置，否则交给窗口自己居中
+fn visible_on_screens(rect: (f64, f64, f64, f64), screens: &[(f64, f64, f64, f64)]) -> bool {
+    let (x, y, w, h) = rect;
+    screens.iter().any(|&(sx, sy, sw, sh)| {
+        let overlap_w = (x + w).min(sx + sw) - x.max(sx);
+        let overlap_h = (y + h).min(sy + sh) - y.max(sy);
+        overlap_w >= 80.0 && overlap_h >= 40.0
+    })
+}
+
+/// 屏幕变小了就别把窗口还原成比屏幕还大
+fn fit_size(state: &mut WindowState, screens: &[(f64, f64, f64, f64)]) {
+    let max_w = screens.iter().map(|screen| screen.2).fold(0.0_f64, f64::max);
+    let max_h = screens.iter().map(|screen| screen.3).fold(0.0_f64, f64::max);
+    if max_w >= 200.0 {
+        state.w = state.w.min(max_w);
+    }
+    if max_h >= 150.0 {
+        state.h = state.h.min(max_h);
+    }
+}
+
+fn apply_window_state(window: &dyn WindowOps, saved: &WindowState) {
+    let Some(mut state) = sanitize_window_state(saved.clone()) else {
+        return;
+    };
+    let screens = window.screens();
+    fit_size(&mut state, &screens);
+    window.apply_size(state.w, state.h);
+    if visible_on_screens((state.x, state.y, state.w, state.h), &screens) {
+        window.apply_position(state.x, state.y);
+    }
+    if state.maximized {
+        window.apply_maximize();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(WindowMemory::default())
+        .setup(|app| {
+            // 启动还原窗口大小/位置/最大化。几何记在 prefs.window 里，由 Rust 自己维护，
+            // 前端不需要碰 window API，也就没多开一条权限。
+            let memory = app.state::<WindowMemory>();
+            if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+                if let Ok(file) = prefs_path(app.handle()) {
+                    if let Ok(prefs) = read_prefs_file(&file) {
+                        if let Some(state) = prefs.window.clone() {
+                            if let Some(normal) = sanitize_window_state(state.clone()) {
+                                memory.set(WindowState {
+                                    maximized: false,
+                                    ..normal
+                                });
+                            }
+                            apply_window_state(&window, &state);
+                        }
+                    }
+                }
+                observe_window(&window, memory.inner());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() != WINDOW_LABEL {
+                return;
+            }
+            let memory = window.state::<WindowMemory>();
+            match event {
+                tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
+                    observe_window(window, memory.inner())
+                }
+                tauri::WindowEvent::CloseRequested { .. } => {
+                    if let Some(state) = capture_window(window, memory.inner()) {
+                        let _ = persist_window_state(window.app_handle(), &state);
+                    }
+                }
+                _ => {}
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
@@ -154,12 +493,33 @@ mod tests {
         dir
     }
 
+    fn sample_prefs() -> Prefs {
+        Prefs {
+            last_file: Some("C:/a.md".into()),
+            dark: false,
+            focus: false,
+            recent: vec![RecentFile {
+                path: "C:/a.md".into(),
+                name: "a.md".into(),
+                at: 1.0,
+            }],
+            window: Some(WindowState {
+                w: 1080.0,
+                h: 760.0,
+                x: 20.0,
+                y: 30.0,
+                maximized: false,
+            }),
+            find_regex: true,
+        }
+    }
+
     #[test]
     fn atomic_write_keeps_bytes_exactly() {
         let dir = temp_dir("atomic");
         let file = dir.join("a.md");
         // 故意不写末行换行、带 CRLF 与尾随空格：一个字都不能被改
-        let original = "# 标题\r\n正文有尾随空格   \r\n没有末行换行";
+        let original = "# 标题\\r\\n正文有尾随空格   \\r\\n没有末行换行";
         atomic_write(&file, original.as_bytes()).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), original);
         // 不留临时文件
@@ -189,5 +549,168 @@ mod tests {
         let entries = list_workspace(dir.to_string_lossy().to_string()).unwrap();
         let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["a.md", "b.txt"]);
+    }
+
+    #[test]
+    fn old_config_without_new_fields_loads() {
+        let old = r#"{"lastFile":"C:/a.md","dark":true,"focus":false}"#;
+        let prefs = parse_prefs(old).unwrap();
+        assert_eq!(prefs.last_file.as_deref(), Some("C:/a.md"));
+        assert!(prefs.dark);
+        assert!(!prefs.focus);
+        assert!(prefs.recent.is_empty());
+        assert!(prefs.window.is_none());
+        assert!(!prefs.find_regex);
+    }
+
+    #[test]
+    fn empty_or_missing_config_is_default() {
+        assert_eq!(parse_prefs("").unwrap(), Prefs::default());
+        assert_eq!(parse_prefs("  \n\t").unwrap(), Prefs::default());
+        let dir = temp_dir("prefs-missing");
+        assert_eq!(read_prefs_file(&dir.join("nope.json")).unwrap(), Prefs::default());
+    }
+
+    #[test]
+    fn corrupt_config_falls_back_and_is_backed_up() {
+        let dir = temp_dir("prefs-corrupt");
+        let file = dir.join("prefs.json");
+        fs::write(&file, "{ 这不是 json").unwrap();
+        assert!(parse_prefs("{ 这不是 json").is_err());
+        assert_eq!(read_prefs_file(&file).unwrap(), Prefs::default());
+        assert!(dir.join("prefs.json.bak").exists(), "坏配置应留档");
+        assert!(!file.exists(), "坏配置不该留在原位置");
+    }
+
+    #[test]
+    fn prefs_serialize_with_camel_case_keys() {
+        let text = serde_json::to_string(&sample_prefs()).unwrap();
+        for key in [
+            "\"lastFile\"",
+            "\"recent\"",
+            "\"window\"",
+            "\"maximized\"",
+            "\"findRegex\"",
+        ] {
+            assert!(text.contains(key), "缺字段 {key}：{text}");
+        }
+        assert!(!text.contains("last_file"));
+        let back: Prefs = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, sample_prefs());
+    }
+
+    #[test]
+    fn unknown_fields_do_not_break_loading() {
+        let prefs = parse_prefs(r#"{"dark":true,"fromTheFuture":123}"#).unwrap();
+        assert!(prefs.dark);
+        assert_eq!(prefs.recent.len(), 0);
+    }
+
+    #[test]
+    fn window_state_roundtrip() {
+        let state = WindowState {
+            w: 1280.0,
+            h: 800.0,
+            x: -40.0,
+            y: 12.0,
+            maximized: true,
+        };
+        let text = serde_json::to_string(&state).unwrap();
+        assert_eq!(serde_json::from_str::<WindowState>(&text).unwrap(), state);
+        // 缺字段的旧数据也能读
+        let partial: WindowState = serde_json::from_str(r#"{"w":900,"h":600}"#).unwrap();
+        assert_eq!(partial.x, 0.0);
+        assert!(!partial.maximized);
+    }
+
+    #[test]
+    fn partial_save_keeps_untouched_fields() {
+        let mut base = sample_prefs();
+        let patch: PrefsPatch = serde_json::from_str(r#"{"dark":true}"#).unwrap();
+        patch.apply(&mut base);
+        assert!(base.dark);
+        assert_eq!(base.last_file.as_deref(), Some("C:/a.md"));
+        assert_eq!(base.recent.len(), 1);
+        assert!(base.window.is_some());
+        assert!(base.find_regex);
+    }
+
+    #[test]
+    fn patch_null_clears_optional_fields() {
+        let mut base = sample_prefs();
+        let patch: PrefsPatch = serde_json::from_str(r#"{"lastFile":null,"window":null}"#).unwrap();
+        patch.apply(&mut base);
+        assert!(base.last_file.is_none());
+        assert!(base.window.is_none());
+        // 没提到的字段照旧
+        assert_eq!(base.recent.len(), 1);
+    }
+
+    #[test]
+    fn normalize_caps_recent_and_drops_empty_paths() {
+        let mut prefs = Prefs::default();
+        prefs.recent = (0..20)
+            .map(|i| RecentFile {
+                path: format!("{i}.md"),
+                name: format!("{i}.md"),
+                at: f64::from(i),
+            })
+            .collect();
+        prefs.recent.push(RecentFile::default());
+        normalize_prefs(&mut prefs);
+        assert_eq!(prefs.recent.len(), RECENT_MAX);
+        assert!(prefs.recent.iter().all(|item| !item.path.is_empty()));
+    }
+
+    #[test]
+    fn sanitize_rejects_garbage_geometry() {
+        let base = WindowState {
+            w: 1000.0,
+            h: 700.0,
+            x: 0.0,
+            y: 0.0,
+            maximized: false,
+        };
+        assert!(sanitize_window_state(base.clone()).is_some());
+        assert!(sanitize_window_state(WindowState {
+            w: f64::NAN,
+            ..base.clone()
+        })
+        .is_none());
+        assert!(sanitize_window_state(WindowState {
+            w: 0.0,
+            ..base.clone()
+        })
+        .is_none());
+        assert!(sanitize_window_state(WindowState {
+            x: 1.0e6,
+            ..base
+        })
+        .is_none());
+    }
+
+    #[test]
+    fn position_is_only_restored_when_visible() {
+        let screens = [(0.0, 0.0, 1920.0, 1080.0)];
+        assert!(visible_on_screens((100.0, 100.0, 800.0, 600.0), &screens));
+        // 只露出右下角一部分：还能抓得到，算可见
+        assert!(visible_on_screens((1800.0, 1000.0, 800.0, 600.0), &screens));
+        // 显示器拔了/坐标乱飞：别把窗口丢到屏外
+        assert!(!visible_on_screens((5000.0, 5000.0, 800.0, 600.0), &screens));
+        assert!(!visible_on_screens((0.0, 0.0, 800.0, 600.0), &[]));
+    }
+
+    #[test]
+    fn oversized_saved_window_is_clamped_to_screen() {
+        let mut state = WindowState {
+            w: 4000.0,
+            h: 3000.0,
+            x: 0.0,
+            y: 0.0,
+            maximized: false,
+        };
+        fit_size(&mut state, &[(0.0, 0.0, 1920.0, 1080.0)]);
+        assert_eq!(state.w, 1920.0);
+        assert_eq!(state.h, 1080.0);
     }
 }

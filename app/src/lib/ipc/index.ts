@@ -1,3 +1,4 @@
+import type { Prefs as PrefsShape } from '../../shared/contracts'
 import { invoke } from '@tauri-apps/api/core'
 
 export interface FileEntry {
@@ -6,11 +7,11 @@ export interface FileEntry {
   isDir: boolean
 }
 
-export interface Prefs {
-  lastFile: string | null
-  dark: boolean
-  focus: boolean
-}
+/** 偏好形状跟 src/shared/contracts.ts 走，这里只做别名，别再另立一份 */
+export type Prefs = PrefsShape
+
+/** 写配置用补丁：只发要改的字段，没发的沿用磁盘旧值（Rust 侧 read-modify-write） */
+export type PrefsPatch = Partial<Prefs>
 
 export const isTauri = () => '__TAURI_INTERNALS__' in window
 
@@ -36,7 +37,7 @@ export const exportHtml = (path: string, html: string) => invoke<void>('export_h
 
 export const loadPrefs = () => invoke<Prefs>('load_prefs')
 
-export const savePrefs = (prefs: Prefs) => invoke<void>('save_prefs', { prefs })
+export const savePrefs = (prefs: PrefsPatch) => invoke<void>('save_prefs', { prefs })
 
 export const appInfo = () => invoke<{ version: string, platform: string }>('app_info')
 

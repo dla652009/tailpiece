@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import type { Autosaver } from './lib/autosave'
+import type { HeadingInfo, PaletteGroup, PaletteItem, RecentFile } from './shared/contracts'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import CommandPalette from './components/CommandPalette.vue'
 import EditorPane from './components/EditorPane.vue'
 import TitleBar from './components/TitleBar.vue'
+import { createAutosaver } from './lib/autosave'
+import { buildCommandItems } from './lib/commands'
 import { isTauri, loadPrefs, openFile, readTextFile, saveFile, savePrefs } from './lib/ipc'
+import { pushRecent } from './lib/recent'
 
 const doc = ref('')
 const path = ref<string | null>(null)
@@ -11,6 +17,13 @@ const opened = ref(false)
 const focus = ref(false)
 const dark = ref(false)
 const error = ref('')
+const headings = ref<HeadingInfo[]>([])
+const recent = ref<RecentFile[]>([])
+
+const paletteOpen = ref(false)
+const paletteScope = ref<PaletteGroup | null>(null)
+
+const editor = ref<InstanceType<typeof EditorPane> | null>(null)
 
 const name = computed(() => {
   if (!path.value)
@@ -22,16 +35,91 @@ const name = computed(() => {
 })
 const dirty = computed(() => doc.value !== saved.value)
 
+/** 面板右侧灰字用：只留最后两级目录 */
+function dirOf(p: string): string {
+  const parts = p.split(/[\\/]/).filter(Boolean)
+  return parts.slice(-3, -1).join('/')
+}
+
+const commandItems = buildCommandItems()
+const fileItems = computed<PaletteItem[]>(() =>
+  recent.value.map(item => ({
+    id: `file:${item.path}`,
+    label: item.name,
+    hint: dirOf(item.path),
+    group: 'file' as const,
+  })),
+)
+const headingItems = computed<PaletteItem[]>(() =>
+  headings.value.map(item => ({
+    id: `heading:${item.pos}`,
+    label: item.text,
+    hint: `第 ${item.line} 行`,
+    group: 'heading' as const,
+  })),
+)
+const paletteItems = computed(() => [...commandItems, ...fileItems.value, ...headingItems.value])
+
+// —— 写盘 ——
+
+/** 有路径才自动保存；未命名的文档不擅自落盘，也不弹窗 */
+async function saveQuiet(): Promise<void> {
+  if (!path.value || !dirty.value)
+    return
+  const text = doc.value
+  const target = await saveFile(path.value, text)
+  if (target)
+    path.value = target
+  if (doc.value === text)
+    saved.value = text
+}
+
+let autosaver: Autosaver | null = null
+
+watch(doc, () => {
+  if (opened.value && path.value)
+    autosaver?.schedule()
+})
+
+// —— 文件动作 ——
+
+function remember(target: string, text: string) {
+  path.value = target
+  doc.value = text
+  saved.value = text
+  opened.value = true
+  error.value = ''
+  recent.value = pushRecent(recent.value, { path: target, name: name.value, at: Date.now() })
+  editor.value?.setContent(text)
+  editor.value?.focus()
+}
+
 async function open() {
   error.value = ''
   try {
     const picked = await openFile()
     if (!picked)
       return
-    doc.value = picked.text
-    saved.value = picked.text
-    path.value = picked.path
-    opened.value = true
+    remember(picked.path, picked.text)
+  }
+  catch (e) {
+    error.value = `打不开这个文件：${String(e)}`
+  }
+}
+
+async function openPath(target: string) {
+  if (target === path.value) {
+    editor.value?.focus()
+    return
+  }
+  error.value = ''
+  try {
+    if (target.startsWith('__browser__:')) {
+      error.value = '浏览器预览下不能重新打开本地文件，请用「打开…」'
+      return
+    }
+    const text = await readTextFile(target)
+    remember(target, text)
   }
   catch (e) {
     error.value = `打不开这个文件：${String(e)}`
@@ -48,6 +136,8 @@ async function save() {
       return
     path.value = target ?? path.value ?? '__browser__:未命名.md'
     saved.value = doc.value
+    if (path.value)
+      recent.value = pushRecent(recent.value, { path: path.value, name: name.value, at: Date.now() })
   }
   catch (e) {
     error.value = `保存失败：${String(e)}`
@@ -55,24 +145,100 @@ async function save() {
 }
 
 function newDoc() {
-  doc.value = ''
-  saved.value = ''
   path.value = null
+  saved.value = ''
+  doc.value = ''
   opened.value = true
+  headings.value = []
   error.value = ''
+  editor.value?.setContent('')
+  nextTick(() => editor.value?.focus())
 }
 
+// —— 视图 ——
+
+function toggleDark() {
+  dark.value = !dark.value
+  document.body.classList.toggle('dark', dark.value)
+}
+
+function toggleFocus() {
+  focus.value = !focus.value
+  editor.value?.setFocusMode(focus.value)
+}
+
+// —— 命令面板 ——
+
+function openPalette(scope: PaletteGroup | null = null) {
+  paletteScope.value = scope
+  paletteOpen.value = true
+}
+
+function onCommand(id: string): boolean {
+  if (id === 'goto.heading') {
+    paletteScope.value = 'heading'
+    return true
+  }
+  return false
+}
+
+function runCommand(id: string) {
+  switch (id) {
+    case 'file.new': return newDoc()
+    case 'file.open': return void open()
+    case 'file.save': return void save()
+    case 'file.saveAs': return void saveAs()
+    case 'view.focus': return toggleFocus()
+    case 'view.theme': return toggleDark()
+    case 'edit.find': return editor.value?.openFind()
+    case 'goto.heading': return openPalette('heading')
+  }
+}
+
+async function saveAs() {
+  const keep = path.value
+  path.value = null
+  await save()
+  if (!path.value)
+    path.value = keep
+}
+
+function onSelect(item: PaletteItem) {
+  if (item.group === 'command') {
+    runCommand(item.id)
+    return
+  }
+  if (item.group === 'file')
+    void openPath(item.id.slice('file:'.length))
+  else if (item.group === 'heading')
+    editor.value?.gotoPos(Number(item.id.slice('heading:'.length)))
+}
+
+// —— 快捷键 ——
+
 function onKey(e: KeyboardEvent) {
-  if (!(e.ctrlKey || e.metaKey))
+  const mod = e.ctrlKey || e.metaKey
+  if (!mod)
     return
   const key = e.key.toLowerCase()
-  if (key === 'o') {
+  if (key === 'k' || (key === 'p' && !e.shiftKey)) {
+    e.preventDefault()
+    openPalette()
+  }
+  else if (key === 'f') {
+    e.preventDefault()
+    editor.value?.openFind()
+  }
+  else if (key === 'o') {
     e.preventDefault()
     open()
   }
   else if (key === 's') {
     e.preventDefault()
-    save()
+    if (e.shiftKey)
+      saveAs()
+    else
+      save()
   }
   else if (key === 'n') {
     e.preventDefault()
@@ -80,46 +246,80 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
-onMounted(async () => {
-  window.addEventListener('keydown', onKey)
-  if (isTauri()) {
-    try {
-      const prefs = await loadPrefs()
-      dark.value = prefs.dark ?? false
-      focus.value = prefs.focus ?? false
-      if (prefs.lastFile) {
-        const text = await readTextFile(prefs.lastFile)
-        doc.value = text
-        saved.value = text
-        path.value = prefs.lastFile
-        opened.value = true
-      }
-    }
-    catch {
-      /* 首次启动没有配置文件，属正常 */
-    }
-  }
-  document.body.classList.toggle('dark', dark.value)
-})
-
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+// —— 持久化 ——
 
 function persist() {
   if (!isTauri())
     return
-  savePrefs({ lastFile: path.value, dark: dark.value, focus: focus.value }).catch(() => {})
+  savePrefs({
+    lastFile: path.value,
+    dark: dark.value,
+    focus: focus.value,
+    recent: recent.value,
+  }).catch(() => {})
 }
 
-function toggleDark() {
-  dark.value = !dark.value
-  document.body.classList.toggle('dark', dark.value)
-  persist()
+function onBlur() {
+  void autosaver?.flush()
 }
 
-function toggleFocus() {
-  focus.value = !focus.value
-  persist()
-}
+onMounted(async () => {
+  window.addEventListener('keydown', onKey)
+  window.addEventListener('blur', onBlur)
+  autosaver = createAutosaver({
+    save: saveQuiet,
+    onError: (e) => {
+      error.value = `自动保存失败：${String(e)}`
+    },
+  })
+
+  if (!isTauri())
+    return
+
+  // 关窗前把最后 800ms 的改动落盘，再真正关
+  try {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window')
+    const win = getCurrentWindow()
+    let closing = false
+    await win.onCloseRequested(async (event) => {
+      if (closing)
+        return
+      event.preventDefault()
+      await autosaver?.flush()
+      closing = true
+      await win.close()
+    })
+  }
+  catch {
+    /* 非 Tauri 环境或权限不足：跳过，主进程仍会存窗口状态 */
+  }
+
+  try {
+    const prefs = await loadPrefs()
+    dark.value = prefs.dark ?? false
+    focus.value = prefs.focus ?? false
+    recent.value = prefs.recent ?? []
+    document.body.classList.toggle('dark', dark.value)
+    if (prefs.lastFile) {
+      const text = await readTextFile(prefs.lastFile)
+      doc.value = text
+      saved.value = text
+      path.value = prefs.lastFile
+      opened.value = true
+    }
+  }
+  catch {
+    /* 首次启动没有配置文件，属正常 */
+  }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  window.removeEventListener('blur', onBlur)
+  void autosaver?.flush()
+})
+
+watch([path, dark, focus, recent], persist, { deep: true })
 </script>
 
 <template>
@@ -131,6 +331,7 @@ function toggleFocus() {
       :dark="dark"
       @toggle-focus="toggleFocus"
       @toggle-dark="toggleDark"
+      @open-recent="openPalette('file')"
     />
 
     <p v-if="error" class="error" role="alert">
@@ -141,7 +342,14 @@ function toggleFocus() {
     </p>
 
     <main class="stage">
-      <EditorPane v-if="opened" :doc="doc" :focus="focus" @change="(v) => (doc = v)" />
+      <EditorPane
+        v-if="opened"
+        ref="editor"
+        :doc="doc"
+        :focus="focus"
+        @change="(v) => (doc = v)"
+        @headings="(list) => (headings = list)"
+      />
 
       <div v-else class="empty">
         <p class="empty__lead">
@@ -159,10 +367,19 @@ function toggleFocus() {
           </button>
         </div>
         <p class="empty__keys">
-          Ctrl / ⌘ + O 打开 · Ctrl / ⌘ + N 新建 · Ctrl / ⌘ + S 保存
+          Ctrl / ⌘ + O 打开 · Ctrl / ⌘ + N 新建 · Ctrl / ⌘ + S 保存 · Ctrl / ⌘ + K 命令
         </p>
       </div>
     </main>
+
+    <CommandPalette
+      v-model:open="paletteOpen"
+      :items="paletteItems"
+      :scope="paletteScope"
+      :on-command="onCommand"
+      @select="onSelect"
+      @close="paletteScope = null"
+    />
   </div>
 </template>
 

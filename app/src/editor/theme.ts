@@ -1,0 +1,79 @@
+import { HighlightStyle } from '@codemirror/language'
+import { EditorView } from '@codemirror/view'
+import { tags } from '@lezer/highlight'
+
+/**
+ * 视觉全部落在设计令牌上：只用 var(--paper/--ink/--ink-soft/--ink-faint/--rule/--wash/--accent/--mark)。
+ * 不写死色值，不用阴影，不用大圆角，过渡 ≤150ms。
+ */
+export const markdownTheme = EditorView.theme({
+  '&': {
+    height: '100%',
+    fontSize: '17px',
+    color: 'var(--ink)',
+    backgroundColor: 'transparent',
+  },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-scroller': {
+    fontFamily: 'var(--font-serif)',
+    lineHeight: '1.75',
+    scrollbarWidth: 'thin',
+  },
+  /* 版心：34em 居中，页边自然长在两侧 */
+  '.cm-content': {
+    maxWidth: 'var(--measure-zh)',
+    margin: '0 auto',
+    padding: '5vh 0 38vh',
+    caretColor: 'var(--accent)',
+  },
+  '.cm-line': { padding: '0', position: 'relative' },
+  '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '1.5px' },
+  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--wash)' },
+  '.cm-panels': { backgroundColor: 'var(--paper)', borderColor: 'var(--rule)' },
+
+  /* 页边行号：绝对定位在版心左留白，不参与排版；默认几乎不可见，hover 才看清 */
+  '.cm-margin-num': {
+    position: 'absolute',
+    left: '-3.1em',
+    top: '0.12em',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '11px',
+    fontVariantNumeric: 'tabular-nums',
+    lineHeight: '1.75',
+    color: 'var(--ink-faint)',
+    opacity: '0.3',
+    userSelect: 'none',
+    cursor: 'default',
+    transition: 'opacity var(--dur) var(--ease)',
+  },
+  '.cm-margin-num:hover': { opacity: '1' },
+
+  /* 专注模式：非当前块压暗，不隐藏 */
+  '.cm-block-faded': {
+    opacity: '0.33',
+    transition: 'opacity var(--dur) var(--ease)',
+  },
+
+  /* 查找命中：底纹是 wash，当前命中用 accent 压实 */
+  '.cm-find-match': { backgroundColor: 'var(--wash)', borderRadius: '2px' },
+  '.cm-find-current': { backgroundColor: 'var(--accent)', color: 'var(--paper)', borderRadius: '2px' },
+})
+
+export const markdownHighlight = HighlightStyle.define([
+  { tag: tags.heading1, fontSize: '1.88em', fontWeight: '600', lineHeight: '1.3' },
+  { tag: tags.heading2, fontSize: '1.2em', fontWeight: '600' },
+  { tag: tags.heading3, fontWeight: '600' },
+  { tag: tags.heading4, fontWeight: '600' },
+  { tag: tags.heading5, fontWeight: '600' },
+  { tag: tags.heading6, fontWeight: '600', color: 'var(--ink-soft)' },
+  { tag: tags.strong, fontWeight: '600' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+  { tag: tags.strikethrough, textDecoration: 'line-through', color: 'var(--ink-soft)' },
+  { tag: tags.link, color: 'var(--accent)' },
+  { tag: tags.url, color: 'var(--ink-faint)' },
+  { tag: tags.monospace, fontFamily: 'var(--font-mono)', fontSize: '0.86em', background: 'var(--wash)', borderRadius: '2px' },
+  { tag: tags.quote, color: 'var(--ink-soft)' },
+  { tag: tags.labelName, color: 'var(--ink-soft)' },
+  { tag: tags.processingInstruction, color: 'var(--ink-faint)' },
+  { tag: tags.contentSeparator, color: 'var(--ink-faint)' },
+])

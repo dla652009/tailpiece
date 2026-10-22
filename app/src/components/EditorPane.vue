@@ -1,127 +1,177 @@
 <script setup lang="ts">
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { markdown } from '@codemirror/lang-markdown'
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import type { Extension } from '@codemirror/state'
+import type { EditorApi, HeadingInfo } from '../shared/contracts'
 import { EditorState } from '@codemirror/state'
-import {
-  drawSelection,
-  EditorView,
-  highlightActiveLine,
-  highlightActiveLineGutter,
-  keymap,
-  lineNumbers,
-} from '@codemirror/view'
-import { tags } from '@lezer/highlight'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { EditorView } from '@codemirror/view'
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { setFocusMode } from '../editor/blocks'
+import { closeFindCommand, findStatus, openFindCommand, setFindActive, syncFindStatus } from '../editor/find'
+import { collectHeadings } from '../editor/headings'
+import { createEditorExtensions } from '../editor/setup'
+import FindBar from './FindBar.vue'
 
-const props = defineProps<{ doc: string, focus: boolean }>()
-const emit = defineEmits<{ change: [value: string], ready: [] }>()
+const props = defineProps<{ doc: string, focus?: boolean }>()
+const emit = defineEmits<{
+  change: [value: string]
+  ready: []
+  headings: [items: HeadingInfo[]]
+}>()
 
 const host = ref<HTMLElement>()
-let view: EditorView | null = null
-let syncing = false
+// EditorView 不能被 Vue 代理，否则 CodeMirror 内部状态会错乱
+const view = shallowRef<EditorView | null>(null)
+let extensions: Extension[] = []
+let headingTimer = 0
+let applying = false
 
-const highlight = HighlightStyle.define([
-  { tag: tags.heading1, fontSize: '1.55em', fontWeight: '600' },
-  { tag: tags.heading2, fontSize: '1.28em', fontWeight: '600' },
-  { tag: tags.heading3, fontSize: '1.12em', fontWeight: '600' },
-  { tag: tags.strong, fontWeight: '600' },
-  { tag: tags.emphasis, fontStyle: 'italic' },
-  { tag: tags.link, color: 'var(--accent)' },
-  { tag: tags.monospace, fontFamily: 'var(--font-mono)', fontSize: '0.86em', background: 'var(--wash)' },
-  { tag: tags.quote, color: 'var(--ink-soft)' },
-  { tag: tags.processingInstruction, color: 'var(--ink-faint)' },
-  { tag: tags.contentSeparator, color: 'var(--ink-faint)' },
-])
+function headingsNow(): HeadingInfo[] {
+  return view.value ? collectHeadings(view.value.state) : []
+}
 
-const theme = EditorView.theme({
-  '&': { height: '100%', fontSize: '17px', color: 'var(--ink)', backgroundColor: 'transparent' },
-  '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { fontFamily: 'var(--font-serif)', lineHeight: '1.75', scrollbarWidth: 'thin' },
-  /* 版心：34em 居中，页边自然长在两侧 */
-  '.cm-content': { maxWidth: 'var(--measure-zh)', margin: '0 auto', padding: '6vh 0 38vh', caretColor: 'var(--accent)' },
-  '.cm-line': { padding: '0' },
-  '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '1.5px' },
-  '.cm-gutters': {
-    backgroundColor: 'transparent',
-    border: 'none',
-    color: 'var(--ink-faint)',
-    fontFamily: 'var(--font-mono)',
-    fontSize: '11px',
-    userSelect: 'none',
-  },
-  '.cm-lineNumbers .cm-gutterElement': { padding: '0 2.4em 0 2em', minWidth: '2ch' },
-  '.cm-activeLine': { backgroundColor: 'transparent' },
-  '.cm-activeLineGutter': { color: 'var(--ink-soft)', backgroundColor: 'transparent' },
-  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--wash)' },
-  '.cm-panels': { backgroundColor: 'var(--paper)', borderColor: 'var(--rule)' },
-})
+function emitHeadings() {
+  window.clearTimeout(headingTimer)
+  headingTimer = window.setTimeout(() => emit('headings', headingsNow()), 120)
+}
+
+function buildExtensions(): Extension[] {
+  return [
+    ...createEditorExtensions(),
+    EditorView.updateListener.of((update) => {
+      if (applying)
+        return
+      if (update.docChanged) {
+        emit('change', update.state.doc.toString())
+        emitHeadings()
+      }
+      if (findStatus.active && (update.docChanged || update.selectionSet))
+        syncFindStatus(update.state)
+    }),
+  ]
+}
+
+/**
+ * 外部换正文（打开文件 / 新建 / setContent）：整份 state 重建，
+ * 撤销栈与光标一起重置——不同文件之间不该能互相 undo。
+ */
+function syncContent(next: string) {
+  const instance = view.value
+  if (!instance || next === instance.state.doc.toString())
+    return
+  applying = true
+  instance.setState(EditorState.create({
+    doc: next,
+    extensions,
+    selection: { anchor: 0 },
+  }))
+  applying = false
+  instance.scrollDOM.scrollTop = 0
+  // state 重建会把两个状态字段打回默认值，按当前界面的开关补回来
+  instance.dispatch({
+    effects: [
+      setFocusMode.of(!!props.focus),
+      setFindActive.of(findStatus.active),
+    ],
+  })
+  if (findStatus.active)
+    syncFindStatus(instance.state)
+  emitHeadings()
+}
 
 onMounted(() => {
   if (!host.value)
     return
-  view = new EditorView({
+  extensions = buildExtensions()
+  view.value = new EditorView({
     parent: host.value,
-    state: EditorState.create({
-      doc: props.doc,
-      extensions: [
-        lineNumbers(),
-        history(),
-        drawSelection(),
-        highlightActiveLine(),
-        highlightActiveLineGutter(),
-        markdown(),
-        syntaxHighlighting(highlight),
-        EditorView.lineWrapping,
-        theme,
-        keymap.of([...defaultKeymap, ...historyKeymap]),
-        EditorView.updateListener.of((u) => {
-          if (u.docChanged && !syncing)
-            emit('change', u.state.doc.toString())
-        }),
-      ],
-    }),
+    state: EditorState.create({ doc: props.doc, extensions }),
   })
-  view.focus()
+  view.value.dispatch({ effects: setFocusMode.of(!!props.focus) })
+  view.value.focus()
   emit('ready')
+  emit('headings', headingsNow())
 })
 
 watch(
   () => props.doc,
-  (next) => {
-    if (!view || next === view.state.doc.toString())
-      return
-    syncing = true
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next }, selection: { anchor: 0 } })
-    syncing = false
+  next => syncContent(next),
+)
+
+watch(
+  () => props.focus,
+  (on) => {
+    view.value?.dispatch({ effects: setFocusMode.of(!!on) })
   },
 )
 
 onBeforeUnmount(() => {
-  view?.destroy()
-  view = null
+  window.clearTimeout(headingTimer)
+  view.value?.destroy()
+  view.value = null
 })
 
-defineExpose({ focus: () => view?.focus() })
+function openFind() {
+  const instance = view.value
+  if (!instance)
+    return
+  instance.focus()
+  openFindCommand(instance)
+}
+
+function closeFind() {
+  const instance = view.value
+  if (!instance) {
+    findStatus.active = false
+    return
+  }
+  closeFindCommand(instance)
+}
+
+const api: EditorApi = {
+  focus: () => view.value?.focus(),
+  openFind,
+  closeFind,
+  setFocusMode: (on) => {
+    view.value?.dispatch({ effects: setFocusMode.of(on) })
+  },
+  gotoPos: (pos) => {
+    const instance = view.value
+    if (!instance)
+      return
+    const target = Math.max(0, Math.min(pos, instance.state.doc.length))
+    instance.dispatch({ selection: { anchor: target }, scrollIntoView: true })
+    instance.focus()
+  },
+  setContent: (text) => {
+    syncContent(text)
+  },
+  headings: headingsNow,
+}
+
+defineExpose(api)
 </script>
 
 <template>
-  <div ref="host" class="pane" :class="{ 'pane--focus': focus }" />
+  <div class="pane-root">
+    <div ref="host" class="pane" />
+    <FindBar v-if="findStatus.active" :get-view="() => view" @close="closeFind" />
+  </div>
 </template>
 
 <style scoped>
+.pane-root {
+  position: relative;
+  height: 100%;
+}
 .pane {
   height: 100%;
-  animation: rise-in 160ms var(--ease) both;
+  animation: rise-in var(--dur) var(--ease) both;
 }
-.pane--focus :deep(.cm-gutters) {
-  opacity: 0;
-  transition: opacity var(--dur) var(--ease);
-}
+
+/* 专注模式下页边不跟着压暗，否则会显得凭空浮出；行号本就只在当前块出现 */
 
 /* 窄窗下页边让路：行号整列隐去，正文优先 */
 @media (width < 640px) {
-  .pane :deep(.cm-gutters) {
+  .pane :deep(.cm-margin-num) {
     display: none;
   }
 }

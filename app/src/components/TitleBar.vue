@@ -2,7 +2,7 @@
 import { isTauri } from '../lib/ipc'
 
 defineProps<{ name: string, dirty: boolean, focus: boolean, dark: boolean }>()
-const emit = defineEmits<{ toggleFocus: [], toggleDark: [] }>()
+const emit = defineEmits<{ toggleFocus: [], toggleDark: [], openRecent: [] }>()
 
 async function currentWindow() {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
@@ -24,6 +24,9 @@ const tauri = isTauri()
     </div>
 
     <div class="actions">
+      <button class="act" title="最近文件" @click="emit('openRecent')">
+        最近
+      </button>
       <button class="act" :aria-pressed="focus" title="专注模式" @click="emit('toggleFocus')">
         {{ focus ? "退出专注" : "专注" }}
       </button>

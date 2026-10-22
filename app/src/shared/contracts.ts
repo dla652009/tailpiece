@@ -1,0 +1,71 @@
+/**
+ * 冻结的跨模块契约。只有 Lead 改这个文件，其余模块按下述形状实现自己的部分。
+ * 谁需要动契约，先在群里说，不要自己悄悄改。
+ */
+
+/** 文档里的一条标题，命令面板用来做"跳转到标题" */
+export interface HeadingInfo {
+  level: number
+  text: string
+  /** 文档内绝对位置，交给 EditorApi.gotoPos */
+  pos: number
+  /** 1 起的真实行号，页边与跳转提示都用它 */
+  line: number
+}
+
+export type PaletteGroup = 'command' | 'file' | 'heading'
+
+/** 命令面板的一条。App.vue 负责组装，面板只负责显示、筛选、键盘导航 */
+export interface PaletteItem {
+  id: string
+  label: string
+  /** 右侧的灰字：快捷键、目录、行号 */
+  hint?: string
+  group: PaletteGroup
+  /** 额外可搜的关键词，比如命令的英文名 */
+  keywords?: string[]
+}
+
+/** EditorPane defineExpose 出去的东西，App.vue 通过模板 ref 调用 */
+export interface EditorApi {
+  focus: () => void
+  /** 打开顶部查找条（由 EditorPane 内部状态管理） */
+  openFind: () => void
+  closeFind: () => void
+  /** 专注模式：非当前块压暗，不隐藏 */
+  setFocusMode: (on: boolean) => void
+  /** 把光标移到文档绝对位置并滚到可见 */
+  gotoPos: (pos: number) => void
+  /** 从外部换一份正文（打开文件/新建）。会重置撤销栈与光标 */
+  setContent: (text: string) => void
+  /** 请求当前标题列表（文档变化时 EditorPane 也会主动 emit("headings")） */
+  headings: () => HeadingInfo[]
+}
+
+/** 最近打开的文件。path 是绝对路径；浏览器预览模式下是 __browser__:name */
+export interface RecentFile {
+  path: string
+  name: string
+  /** 毫秒时间戳，越大越新 */
+  at: number
+}
+
+/** 窗口几何，记住上次的样子 */
+export interface WindowState {
+  w: number
+  h: number
+  x: number
+  y: number
+  maximized: boolean
+}
+
+/** 持久化偏好。Rust 侧 serde 用 camelCase，字段名必须一一对上 */
+export interface Prefs {
+  lastFile: string | null
+  dark: boolean
+  focus: boolean
+  recent: RecentFile[]
+  window?: WindowState
+  /** 查找条上次是否开了正则 */
+  findRegex?: boolean
+}
