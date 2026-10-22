@@ -15,6 +15,7 @@ import { imageWidgetRules } from '../editor/widgets/image'
 import { tableWidgetRules } from '../editor/widgets/table'
 import { createImagePasteExtension } from '../lib/paste'
 import FindBar from './FindBar.vue'
+import MarginMarks from './MarginMarks.vue'
 
 const props = defineProps<{ doc: string, focus?: boolean, path?: string | null }>()
 const emit = defineEmits<{
@@ -26,6 +27,8 @@ const emit = defineEmits<{
 const host = ref<HTMLElement>()
 // EditorView 不能被 Vue 代理，否则 CodeMirror 内部状态会错乱
 const view = shallowRef<EditorView | null>(null)
+// headings 同一份数据既向上抛（App 做跳转提示），又给右页边标记，避免两处各扫一遍文档
+const headingsList = shallowRef<HeadingInfo[]>([])
 let extensions: Extension[] = []
 let headingTimer = 0
 let applying = false
@@ -36,7 +39,10 @@ function headingsNow(): HeadingInfo[] {
 
 function emitHeadings() {
   window.clearTimeout(headingTimer)
-  headingTimer = window.setTimeout(() => emit('headings', headingsNow()), 120)
+  headingTimer = window.setTimeout(() => {
+    headingsList.value = headingsNow()
+    emit('headings', headingsList.value)
+  }, 120)
 }
 
 function buildExtensions(): Extension[] {
@@ -101,7 +107,8 @@ onMounted(() => {
   view.value.dispatch({ effects: setFocusMode.of(!!props.focus) })
   view.value.focus()
   emit('ready')
-  emit('headings', headingsNow())
+  headingsList.value = headingsNow()
+  emit('headings', headingsList.value)
 })
 
 watch(
@@ -139,6 +146,15 @@ function closeFind() {
   closeFindCommand(instance)
 }
 
+function gotoPos(pos: number) {
+  const instance = view.value
+  if (!instance)
+    return
+  const target = Math.max(0, Math.min(pos, instance.state.doc.length))
+  instance.dispatch({ selection: { anchor: target }, scrollIntoView: true })
+  instance.focus()
+}
+
 const api: EditorApi = {
   focus: () => view.value?.focus(),
   openFind,
@@ -146,14 +162,7 @@ const api: EditorApi = {
   setFocusMode: (on) => {
     view.value?.dispatch({ effects: setFocusMode.of(on) })
   },
-  gotoPos: (pos) => {
-    const instance = view.value
-    if (!instance)
-      return
-    const target = Math.max(0, Math.min(pos, instance.state.doc.length))
-    instance.dispatch({ selection: { anchor: target }, scrollIntoView: true })
-    instance.focus()
-  },
+  gotoPos,
   setContent: (text) => {
     syncContent(text)
   },
@@ -166,6 +175,7 @@ defineExpose(api)
 <template>
   <div class="pane-root">
     <div ref="host" class="pane" />
+    <MarginMarks :view="view" :headings="headingsList" :jump="gotoPos" />
     <FindBar v-if="findStatus.active" :get-view="() => view" @close="closeFind" />
   </div>
 </template>
