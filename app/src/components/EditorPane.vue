@@ -12,6 +12,7 @@ import { inlineSpanRules } from '../editor/decorate/inline'
 import { closeFindCommand, findStatus, openFindCommand, setFindActive, syncFindStatus } from '../editor/find'
 import { collectHeadings } from '../editor/headings'
 import { blockSpanRules } from '../editor/rules/block'
+import { tailSpanRules } from '../editor/rules/tail'
 import { createEditorExtensions } from '../editor/setup'
 import { imageWidgetRules, setImageSrcResolver } from '../editor/widgets/image'
 import { tableWidgetRules } from '../editor/widgets/table'
@@ -82,7 +83,7 @@ function buildExtensions(): Extension[] {
     // 装饰器内核：只扫可见行；块级规则（引用/列表/分割线/任务）→ 行内规则 → 单行部件（图片）
     createDecoratorExtension({
       mode: viewMode.value,
-      spans: [...blockSpanRules, ...inlineSpanRules],
+      spans: [...blockSpanRules, ...inlineSpanRules, ...tailSpanRules],
       widgets: imageWidgetRules,
       blockRanges: blockLayer.ranges,
     }),
