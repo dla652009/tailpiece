@@ -445,6 +445,22 @@ export const livePreview = ViewPlugin.fromClass(
 | 折叠（fold）区域 | 折叠与隐藏互相独立，不要用隐藏实现折叠 |
 | 大文档滚动 | 只遍历 `visibleRanges`；缓存 `syntaxTree` |
 
+### 6.3.1 呈现方式：三种，一个开关
+
+行级激活不是唯一选择，用户可能要通读成品、也可能要看原文。所以做成三态，共用同一份纯文本，**切换只重算装饰，绝不改动文件内容、不重建 EditorState、不丢撤销栈**。
+
+| 模式 | 内部名 | 行为 | 谁需要它 |
+| --- | --- | --- | --- |
+| 跟随光标 | `follow` | 光标所在那一行露源码，其余渲染（默认） | 写作时的默认手感 |
+| 全部渲染 | `rendered` | marker 一律藏，光标进去也不露 | 通读、演示、导出前检查 |
+| 源码视图 | `source` | 一条装饰都不出（连块级样式、表格/图片部件都关掉），只留语法高亮 | 改表格管道、查空行、和别人对拍 |
+
+**入口只有一处**：标题栏一枚 12px 汉字状态灯（跟 / 渲 / 源），点击循环；`Ctrl+/`（mac 为 `⌘/`）同一个动作；命令面板另有四条显式命令。不做下拉、不做设置面板——三态不需要一个对话框。
+
+实现上是一个 `StateEffect` + 插件里的 `mode` 字段：`source` 在 `rebuild()` 里早退，连可见行都不必算，所以切到源码态接近零成本；`rendered` 只是让 `touchesActive` 恒 false，其余装饰照常；切换时不 dispatch 选区、不 `scrollIntoView`，不会自己滚、不会跳光标。
+
+---
+
 ### 6.4 输入法（IME）
 
 规则，按重要性排序：
@@ -542,7 +558,7 @@ interface Settings {
     lineHeight: number          // 默认 1.75
     lineWidth: number           // 正文最大宽度，默认 760（px）
     showLineNumbers: boolean    // 默认 false（写作工具，Typora 也没有）
-    revealStrategy: 'line' | 'inline'   // 默认 'line'
+    viewMode: 'follow' | 'rendered' | 'source'  // 默认 'follow'，见 6.3.1
     spellcheck: boolean         // 默认 false（中文场景意义不大）
   }
   files: {

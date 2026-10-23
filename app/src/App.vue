@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Autosaver } from './lib/autosave'
-import type { HeadingInfo, PaletteGroup, PaletteItem, RecentFile } from './shared/contracts'
+import type { HeadingInfo, PaletteGroup, PaletteItem, RecentFile, ViewMode } from './shared/contracts'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CommandPalette from './components/CommandPalette.vue'
 import EditorPane from './components/EditorPane.vue'
@@ -9,6 +9,7 @@ import { createAutosaver } from './lib/autosave'
 import { buildCommandItems } from './lib/commands'
 import { isTauri, loadPrefs, openFile, readTextFile, saveFile, savePrefs } from './lib/ipc'
 import { pushRecent } from './lib/recent'
+import { VIEW_MODES } from './shared/contracts'
 
 const doc = ref('')
 const path = ref<string | null>(null)
@@ -16,6 +17,8 @@ const saved = ref('')
 const opened = ref(false)
 const focus = ref(false)
 const dark = ref(false)
+/** 正文呈现方式：跟随光标 / 全部渲染 / 源码视图 */
+const viewMode = ref<ViewMode>('follow')
 const error = ref('')
 const headings = ref<HeadingInfo[]>([])
 const recent = ref<RecentFile[]>([])
@@ -167,6 +170,16 @@ function toggleFocus() {
   editor.value?.setFocusMode(focus.value)
 }
 
+function setViewMode(mode: ViewMode) {
+  viewMode.value = mode
+}
+
+/** 跟随光标 → 全部渲染 → 源码视图 → 轮回。顺序由 contracts 的 VIEW_MODES 定 */
+function cycleViewMode() {
+  const next = VIEW_MODES[(VIEW_MODES.indexOf(viewMode.value) + 1) % VIEW_MODES.length]
+  setViewMode(next)
+}
+
 // —— 命令面板 ——
 
 function openPalette(scope: PaletteGroup | null = null) {
@@ -190,6 +203,10 @@ function runCommand(id: string) {
     case 'file.saveAs': return void saveAs()
     case 'view.focus': return toggleFocus()
     case 'view.theme': return toggleDark()
+    case 'view.mode.cycle': return cycleViewMode()
+    case 'view.mode.follow': return setViewMode('follow')
+    case 'view.mode.rendered': return setViewMode('rendered')
+    case 'view.mode.source': return setViewMode('source')
     case 'edit.find': return editor.value?.openFind()
     case 'goto.heading': return openPalette('heading')
   }
@@ -229,6 +246,10 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault()
     editor.value?.openFind()
   }
+  else if (key === '/') {
+    e.preventDefault()
+    cycleViewMode()
+  }
   else if (key === 'o') {
     e.preventDefault()
     open()
@@ -256,6 +277,7 @@ function persist() {
     dark: dark.value,
     focus: focus.value,
     recent: recent.value,
+    viewMode: viewMode.value,
   }).catch(() => {})
 }
 
@@ -298,6 +320,7 @@ onMounted(async () => {
     const prefs = await loadPrefs()
     dark.value = prefs.dark ?? false
     focus.value = prefs.focus ?? false
+    viewMode.value = prefs.viewMode ?? 'follow'
     recent.value = prefs.recent ?? []
     document.body.classList.toggle('dark', dark.value)
     if (prefs.lastFile) {
@@ -319,7 +342,7 @@ onBeforeUnmount(() => {
   void autosaver?.flush()
 })
 
-watch([path, dark, focus, recent], persist, { deep: true })
+watch([path, dark, focus, recent, viewMode], persist, { deep: true })
 </script>
 
 <template>
@@ -329,8 +352,10 @@ watch([path, dark, focus, recent], persist, { deep: true })
       :dirty="dirty"
       :focus="focus"
       :dark="dark"
+      :view-mode="viewMode"
       @toggle-focus="toggleFocus"
       @toggle-dark="toggleDark"
+      @cycle-view-mode="cycleViewMode"
       @open-recent="openPalette('file')"
     />
 
@@ -348,6 +373,7 @@ watch([path, dark, focus, recent], persist, { deep: true })
         :doc="doc"
         :focus="focus"
         :path="path"
+        :view-mode="viewMode"
         @change="(v) => (doc = v)"
         @headings="(list) => (headings = list)"
       />

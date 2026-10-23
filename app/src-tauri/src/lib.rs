@@ -8,6 +8,9 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Runtime};
 const WINDOW_LABEL: &str = "main";
 /// 最近文件上限。前端 pushRecent 也按 12 条裁，这里只是兜底
 const RECENT_MAX: usize = 12;
+/// 正文呈现方式白名单，与 contracts.ts 的 ViewMode 对齐。
+/// 配置里存自由字符串而不是 enum：用户手改写错时降级成默认，别让编辑器起不来
+const VIEW_MODES: [&str; 3] = ["follow", "rendered", "source"];
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +52,9 @@ pub struct Prefs {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<WindowState>,
     pub find_regex: bool,
+    /// 上次的正文呈现方式。存字符串不存 enum，非法值在 normalize_prefs 里清掉
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_mode: Option<String>,
 }
 
 /// savePrefs 的入参：只带要改的字段，缺的沿用磁盘旧值。
@@ -64,6 +70,8 @@ struct PrefsPatch {
     #[serde(default, deserialize_with = "some_option")]
     window: Option<Option<WindowState>>,
     find_regex: Option<bool>,
+    /// viewMode 只增不改：没发就沿用磁盘旧值（显式 null 也当没发，白名单外由 normalize 清）
+    view_mode: Option<String>,
 }
 
 /// 让 Option<Option<T>> 能把 JSON null 反序列化成 Some(None)
@@ -94,6 +102,9 @@ impl PrefsPatch {
         }
         if let Some(find_regex) = self.find_regex {
             base.find_regex = find_regex;
+        }
+        if let Some(view_mode) = self.view_mode {
+            base.view_mode = Some(view_mode);
         }
     }
 }
@@ -211,10 +222,17 @@ fn write_prefs(file: &Path, prefs: &Prefs) -> Result<(), String> {
     atomic_write(file, text.as_bytes())
 }
 
-/// 兜底裁剪：路径空的记录丢掉，最近列表不超过上限
+/// 兜底裁剪：路径空的记录丢掉，最近列表不超过上限，呈现方式不在白名单就当缺省
 fn normalize_prefs(prefs: &mut Prefs) {
     prefs.recent.retain(|item| !item.path.is_empty());
     prefs.recent.truncate(RECENT_MAX);
+    if prefs
+        .view_mode
+        .as_deref()
+        .is_some_and(|mode| !VIEW_MODES.contains(&mode))
+    {
+        prefs.view_mode = None;
+    }
 }
 
 #[tauri::command]
@@ -511,6 +529,7 @@ mod tests {
                 maximized: false,
             }),
             find_regex: true,
+            view_mode: Some("source".into()),
         }
     }
 
@@ -561,6 +580,7 @@ mod tests {
         assert!(prefs.recent.is_empty());
         assert!(prefs.window.is_none());
         assert!(!prefs.find_regex);
+        assert!(prefs.view_mode.is_none());
     }
 
     #[test]
@@ -591,6 +611,7 @@ mod tests {
             "\"window\"",
             "\"maximized\"",
             "\"findRegex\"",
+            "\"viewMode\"",
         ] {
             assert!(text.contains(key), "缺字段 {key}：{text}");
         }
@@ -660,6 +681,31 @@ mod tests {
         normalize_prefs(&mut prefs);
         assert_eq!(prefs.recent.len(), RECENT_MAX);
         assert!(prefs.recent.iter().all(|item| !item.path.is_empty()));
+    }
+
+    #[test]
+    fn view_mode_is_whitelisted_and_optional() {
+        let dir = temp_dir("prefs-view-mode");
+        let file = dir.join("prefs.json");
+
+        // 合法值原样往返
+        let mut prefs = Prefs::default();
+        prefs.view_mode = Some("source".into());
+        write_prefs(&file, &prefs).unwrap();
+        assert_eq!(
+            read_prefs_file(&file).unwrap().view_mode.as_deref(),
+            Some("source")
+        );
+
+        // 手改配置写错：读出来当缺省，不报错
+        let mut hacked = Prefs::default();
+        hacked.view_mode = Some("hacker".into());
+        fs::write(&file, serde_json::to_string(&hacked).unwrap()).unwrap();
+        assert!(read_prefs_file(&file).unwrap().view_mode.is_none());
+
+        // 老配置完全没有这个字段
+        fs::write(&file, r#"{"lastFile":"C:/a.md","dark":true,"focus":false}"#).unwrap();
+        assert!(read_prefs_file(&file).unwrap().view_mode.is_none());
     }
 
     #[test]

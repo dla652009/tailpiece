@@ -33,6 +33,12 @@ export const COMMANDS: CommandDef[] = [
   { id: 'view.focus', label: '专注模式', hint: key(MOD, SHIFT, 'F'), keywords: ['focus', 'zen', '沉浸', '退出专注'] },
   { id: 'view.theme', label: '夜墨主题', keywords: ['theme', 'dark', '深色', '暗色', '纸色', '切换主题'] },
 
+  // 正文呈现方式（顺序与 VIEW_MODES 一致：follow → rendered → source）
+  { id: 'view.mode.cycle', label: '切换正文呈现方式', hint: key(MOD, '/'), keywords: ['mode', 'view mode', 'render', 'source', '源码', '渲染', '呈现方式'] },
+  { id: 'view.mode.follow', label: '正文：跟随光标（露源码）', keywords: ['follow', 'caret', '光标', '跟随', '露源码', '跟随光标'] },
+  { id: 'view.mode.rendered', label: '正文：全部渲染', keywords: ['rendered', 'preview', 'wysiwyg', '渲染', '预览', '所见即所得'] },
+  { id: 'view.mode.source', label: '正文：源码视图', keywords: ['source', 'raw', 'markdown', '源码', '纯文本', '源码视图'] },
+
   // 查找
   { id: 'edit.find', label: '查找', hint: key(MOD, 'F'), keywords: ['find', 'search', 'replace', '查找替换'] },
 

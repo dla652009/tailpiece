@@ -1,8 +1,22 @@
 <script setup lang="ts">
+import type { ViewMode } from '../shared/contracts'
+import { computed } from 'vue'
 import { isTauri } from '../lib/ipc'
 
-defineProps<{ name: string, dirty: boolean, focus: boolean, dark: boolean }>()
-const emit = defineEmits<{ toggleFocus: [], toggleDark: [], openRecent: [] }>()
+const props = defineProps<{
+  name: string
+  dirty: boolean
+  focus: boolean
+  dark: boolean
+  viewMode: ViewMode
+}>()
+const emit = defineEmits<{ toggleFocus: [], toggleDark: [], openRecent: [], cycleViewMode: [] }>()
+
+/** 正文露多少只用一个汉字表达，悬停给全称——不做菜单、不做分段控件 */
+const MODE_GLYPH: Record<ViewMode, string> = { follow: '跟', rendered: '渲', source: '源' }
+const MODE_NAME: Record<ViewMode, string> = { follow: '跟随光标', rendered: '全部渲染', source: '源码视图' }
+const modeTitle = computed(() => `呈现方式：${MODE_NAME[props.viewMode]} · 点击切换`)
+const modeAria = computed(() => `切换正文呈现方式，当前${MODE_NAME[props.viewMode]}`)
 
 async function currentWindow() {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
@@ -24,6 +38,10 @@ const tauri = isTauri()
     </div>
 
     <div class="actions">
+      <button class="mode" :title="modeTitle" :aria-label="modeAria" @click="emit('cycleViewMode')">
+        {{ MODE_GLYPH[viewMode] }}
+      </button>
+      <span class="sr" aria-live="polite">{{ MODE_NAME[viewMode] }}</span>
       <button class="act" title="最近文件" @click="emit('openRecent')">
         最近
       </button>
@@ -94,6 +112,19 @@ const tauri = isTauri()
 }
 .act[aria-pressed="true"] {
   color: var(--accent);
+}
+/* 呈现方式状态灯：一枚汉字，点一下轮换；hover 只变墨色，不加底纹（它不是动作，是状态） */
+.mode {
+  min-width: 22px;
+  padding: 3px 4px;
+  color: var(--ink-faint);
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  transition: color var(--dur) var(--ease);
+}
+.mode:hover {
+  color: var(--ink);
 }
 .win {
   width: 30px;

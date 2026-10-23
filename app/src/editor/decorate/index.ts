@@ -1,7 +1,9 @@
 import type { EditorState, Extension, Range } from '@codemirror/state'
 import type { DecorationSet, ViewUpdate } from '@codemirror/view'
+import type { ViewMode } from '../../shared/contracts'
 import type { Row, ScanContext, Span, SpanRule, WidgetRule, WidgetSpan } from './types'
 import { syntaxTree } from '@codemirror/language'
+import { StateEffect } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
 import { decoratorTheme } from './style'
 
@@ -18,7 +20,19 @@ import { decoratorTheme } from './style'
  *   其余 token 照旧作为 class。链接靠这个把 url 挂到 title 上。
  * - ScanContext 在运行时还会带上 `isFenced(pos)`，行内规则用它判断代码围栏；
  *   契约类型保持原样，规则侧可自行收窄读取。
+ *
+ * 呈现模式（ViewMode）只影响「生成装饰」这一步：
+ * - follow：光标所在行露出源码（行级激活，默认）；
+ * - rendered：全部渲染，光标进去也不露；
+ * - source：一条装饰都不出，连规则都不扫。
+ * 切换走 StateEffect（setViewModeEffect），不重建 EditorState、不动撤销栈。
  */
+
+/**
+ * 切换呈现模式的效果。用插件内部字段而不是 Compartment：
+ * Compartment reconfigure 会重建扩展数组，顺手清掉 viewport 缓存与 atomicRanges 快照。
+ */
+export const setViewModeEffect = StateEffect.define<ViewMode>()
 
 export interface DecoratorMetrics {
   /** 规则全量扫描次数（换行 / 换视口 / 换文档） */
@@ -31,6 +45,8 @@ export interface DecoratorMetrics {
   markers: number
   /** 最近一次构建覆盖的可见行数 */
   visibleLines: number
+  /** 当前呈现模式（排查用） */
+  mode: ViewMode
 }
 
 declare global {
@@ -39,7 +55,7 @@ declare global {
   }
 }
 
-const metrics: DecoratorMetrics = { builds: 0, relights: 0, lastBuildMs: 0, markers: 0, visibleLines: 0 }
+const metrics: DecoratorMetrics = { mode: 'follow', builds: 0, relights: 0, lastBuildMs: 0, markers: 0, visibleLines: 0 }
 
 export function decoratorMetrics(): Readonly<DecoratorMetrics> {
   return metrics
@@ -48,6 +64,8 @@ export function decoratorMetrics(): Readonly<DecoratorMetrics> {
 export interface DecoratorConfig {
   spans?: readonly SpanRule[]
   widgets?: readonly WidgetRule[]
+  /** 初始呈现模式；之后用 setViewModeEffect 切换。缺省 follow */
+  mode?: ViewMode
 }
 
 interface LineInterval {
@@ -202,11 +220,13 @@ function inReplaced(replaced: readonly LineInterval[], from: number, to: number)
 export function createDecoratorExtension(config: DecoratorConfig = {}): Extension {
   const spanRules = config.spans ?? []
   const widgetRules = config.widgets ?? []
+  const initialMode: ViewMode = config.mode ?? 'follow'
   const hideDeco = Decoration.replace({})
 
   class DecoratorState {
     decorations: DecorationSet = Decoration.none
     atomic: DecorationSet = Decoration.none
+    mode: ViewMode = initialMode
     private snapshot: Snapshot | null = null
 
     constructor(view: EditorView) {
@@ -214,14 +234,38 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
     }
 
     update(update: ViewUpdate): void {
-      if (update.docChanged || update.viewportChanged || !this.snapshot)
+      let modeChanged = false
+      for (const tr of update.transactions) {
+        for (const effect of tr.effects) {
+          if (!effect.is(setViewModeEffect) || effect.value === this.mode)
+            continue
+          this.mode = effect.value
+          modeChanged = true
+        }
+      }
+      // 换模式立刻按当前可见行重算：source 走空集短路，其余走正常扫描
+      if (modeChanged || update.docChanged || update.viewportChanged || !this.snapshot)
         this.rebuild(update.view)
-      else if (update.selectionSet)
+      else if (update.selectionSet && this.mode === 'follow')
+        // rendered 下光标不影响任何装饰，source 下 snapshot 为空，都不必重排
         this.relight(update.state)
     }
 
     /** 全量：扫规则 → 记下区间与所在行 → 重排 */
     private rebuild(view: EditorView): void {
+      metrics.mode = this.mode
+      // 源码态：不扫规则、不产装饰（decorations 与 atomicRanges 同时空旷），几乎零成本
+      if (this.mode === 'source') {
+        this.snapshot = null
+        this.decorations = Decoration.none
+        this.atomic = Decoration.none
+        metrics.markers = 0
+        metrics.visibleLines = 0
+        if (typeof window !== 'undefined')
+          window.__tailpieceMetrics = metrics
+        return
+      }
+
       const started = performance.now()
       const state = view.state
       const rows = visibleRows(state, view.visibleRanges)
@@ -285,7 +329,8 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
         this.atomic = Decoration.none
         return
       }
-      const active = activeLineIntervals(state)
+      // rendered：没有「行级激活」这回事，光标进去也不露 marker
+      const active = this.mode === 'rendered' ? [] : activeLineIntervals(state)
       const marks: Range<Decoration>[] = []
       const atomics: Range<Decoration>[] = []
       const replaced: LineInterval[] = []

@@ -26,6 +26,17 @@ export interface PaletteItem {
   keywords?: string[]
 }
 
+/**
+ * 正文呈现方式。三个模式共用同一份纯文本，切换只是重新算装饰，绝不改动文件内容。
+ * - `rendered`：全部渲染，marker 一律藏起来，光标进去也不露
+ * - `source`：源码视图，一条装饰都不出（连块级样式和表格/图片部件都关掉）
+ * - `follow`：跟随光标，光标所在那一行露出源码（默认，Typora 手感）
+ */
+export type ViewMode = 'rendered' | 'source' | 'follow'
+
+/** 模式切换顺序，快捷键循环用；改顺序只改这里 */
+export const VIEW_MODES: readonly ViewMode[] = ['follow', 'rendered', 'source']
+
 /** EditorPane defineExpose 出去的东西，App.vue 通过模板 ref 调用 */
 export interface EditorApi {
   focus: () => void
@@ -34,6 +45,8 @@ export interface EditorApi {
   closeFind: () => void
   /** 专注模式：非当前块压暗，不隐藏 */
   setFocusMode: (on: boolean) => void
+  /** 正文呈现方式，只重算装饰，不改内容、不重置撤销栈 */
+  setViewMode: (mode: ViewMode) => void
   /** 把光标移到文档绝对位置并滚到可见 */
   gotoPos: (pos: number) => void
   /** 从外部换一份正文（打开文件/新建）。会重置撤销栈与光标 */
@@ -68,4 +81,6 @@ export interface Prefs {
   window?: WindowState
   /** 查找条上次是否开了正则 */
   findRegex?: boolean
+  /** 上次的正文呈现方式；缺省按 follow */
+  viewMode?: ViewMode
 }

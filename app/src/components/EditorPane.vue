@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { Extension } from '@codemirror/state'
-import type { EditorApi, HeadingInfo } from '../shared/contracts'
+import type { EditorApi, HeadingInfo, ViewMode } from '../shared/contracts'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { setFocusMode } from '../editor/blocks'
-import { createDecoratorExtension } from '../editor/decorate'
+import { createDecoratorExtension, setViewModeEffect } from '../editor/decorate'
 import { inlineSpanRules } from '../editor/decorate/inline'
 import { closeFindCommand, findStatus, openFindCommand, setFindActive, syncFindStatus } from '../editor/find'
 import { collectHeadings } from '../editor/headings'
@@ -17,7 +17,7 @@ import { createImagePasteExtension } from '../lib/paste'
 import FindBar from './FindBar.vue'
 import MarginMarks from './MarginMarks.vue'
 
-const props = defineProps<{ doc: string, focus?: boolean, path?: string | null }>()
+const props = defineProps<{ doc: string, focus?: boolean, path?: string | null, viewMode?: ViewMode }>()
 const emit = defineEmits<{
   change: [value: string]
   ready: []
@@ -29,6 +29,8 @@ const host = ref<HTMLElement>()
 const view = shallowRef<EditorView | null>(null)
 // headings 同一份数据既向上抛（App 做跳转提示），又给右页边标记，避免两处各扫一遍文档
 const headingsList = shallowRef<HeadingInfo[]>([])
+// 呈现模式：prop 与 setViewMode 都落到这里，再 dispatch 给内核
+const viewMode = shallowRef<ViewMode>(props.viewMode ?? 'follow')
 let extensions: Extension[] = []
 let headingTimer = 0
 let applying = false
@@ -50,6 +52,7 @@ function buildExtensions(): Extension[] {
     ...createEditorExtensions(),
     // 装饰器内核：只扫可见行；块级规则（引用/列表/分割线/任务）→ 行内规则 → 部件（图片/表格）
     createDecoratorExtension({
+      mode: viewMode.value,
       spans: [...blockSpanRules, ...inlineSpanRules],
       widgets: [...imageWidgetRules, ...tableWidgetRules],
     }),
@@ -89,6 +92,8 @@ function syncContent(next: string) {
     effects: [
       setFocusMode.of(!!props.focus),
       setFindActive.of(findStatus.active),
+      // 换文件后 state 重建，把当前呈现模式补回去，否则会掉回 follow
+      setViewModeEffect.of(viewMode.value),
     ],
   })
   if (findStatus.active)
@@ -104,7 +109,12 @@ onMounted(() => {
     parent: host.value,
     state: EditorState.create({ doc: props.doc, extensions }),
   })
-  view.value.dispatch({ effects: setFocusMode.of(!!props.focus) })
+  view.value.dispatch({
+    effects: [
+      setFocusMode.of(!!props.focus),
+      setViewModeEffect.of(viewMode.value),
+    ],
+  })
   view.value.focus()
   emit('ready')
   headingsList.value = headingsNow()
@@ -120,6 +130,20 @@ watch(
   () => props.focus,
   (on) => {
     view.value?.dispatch({ effects: setFocusMode.of(!!on) })
+  },
+)
+
+/** 切呈现模式：只重算装饰，不动文档、不重建 state */
+function applyViewMode(mode: ViewMode) {
+  viewMode.value = mode
+  view.value?.dispatch({ effects: setViewModeEffect.of(mode) })
+}
+
+watch(
+  () => props.viewMode,
+  (mode) => {
+    if (mode && mode !== viewMode.value)
+      applyViewMode(mode)
   },
 )
 
@@ -162,6 +186,7 @@ const api: EditorApi = {
   setFocusMode: (on) => {
     view.value?.dispatch({ effects: setFocusMode.of(on) })
   },
+  setViewMode: applyViewMode,
   gotoPos,
   setContent: (text) => {
     syncContent(text)
