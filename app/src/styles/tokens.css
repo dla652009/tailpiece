@@ -6,6 +6,8 @@
   --ink-faint: #8a9096;
   --rule: rgb(23 25 28 / 8%);
   --wash: rgb(23 25 28 / 4.5%);
+  /* 引用竖线：比 --rule 实一点，否则在纸上看不出来（约等于 Typora 那道浅灰） */
+  --quote-line: rgb(23 25 28 / 18%);
   --accent: #26415e;
   --mark: #8e3226;
 
@@ -44,6 +46,7 @@ body.dark {
   --ink-faint: #6b7176;
   --rule: rgb(232 230 225 / 10%);
   --wash: rgb(232 230 225 / 6%);
+  --quote-line: rgb(232 230 225 / 22%);
   --accent: #c09659;
   --mark: #a85447;
 

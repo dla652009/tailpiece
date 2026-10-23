@@ -2,16 +2,29 @@
  * 装饰器产出的块级类名样式。
  * 行内类（md-strong/md-em/md-link/md-h*）在 editor/decorate/style.ts 里，
  * 这里只放「整行 style span」的块级外观：引用、列表、任务框、分割线、代码块。
- * 规矩：只用 var(--token)；只用 1px 细线；不加阴影、不加圆角、不加第二层底色。
+ * 规矩：只用 var(--token)；分隔线只用 1px 细线（引用竖线 3px 是唯一例外）；不加阴影、不加圆角、不加第二层底色。
  */
 
 /* 引用：一道竖线 + 退半格，颜色降一档。
-   竖线用 border-left，靠行内 padding 撑出缩进；不使用背景色，保持单一表面。 */
+   竖线画在**行**上，不画在行内 span 上：行内元素的 border 只覆盖内容盒（≈font-size），
+   而每行有 1.75 行高，连续引用之间会露出一截空隙——看起来就是断线。
+   行上的伪元素是整行高，上下行首尾相接，才是一道连续的竖线。 */
+.cm-line:has(.md-quote) {
+  position: relative;
+  min-height: 1.75em;
+}
+
+.cm-line:has(.md-quote)::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--quote-line);
+}
+
 .md-quote {
   color: var(--ink-soft);
-  border-left: 2px solid var(--rule);
   padding-left: 0.9em;
-  margin-left: -0.1em;
 }
 
 /* 引用嵌套：每层多缩进 0.9em，让 >> / >>> 看起来是往里收的 */
@@ -25,11 +38,6 @@
 
 .md-quote-4 {
   padding-left: 3.6em;
-}
-
-/* 空引用行（只有 >，或 > > 全空）标记被收起后没有内容撑行高，用 min-height 兜住 */
-.cm-line:has(.md-quote) {
-  min-height: 1.75em;
 }
 
 /* 列表：层级缩进。级别由规则给出的 md-li-{1..4} / md-oli-{1..4} 决定，
