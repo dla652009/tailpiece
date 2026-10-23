@@ -1,10 +1,25 @@
+# 依赖
 node_modules/
+
+# 前端构建产物（app/dist，浏览器预览与 tauri build 共用）
 dist/
+app/dist/
+
+# Rust 构建产物（cargo 的 target；release 安装包也在这里面）
 target/
+app/src-tauri/target/
+.tauri/
+
+# Tauri 生成的 schema（根锚定写法会漏，必须 ** 通配）
 **/gen/schemas/
+
+# 临时文件与日志
 *.tmp
 *.log
+
+# 编辑器 / 系统
 .DS_Store
+Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/

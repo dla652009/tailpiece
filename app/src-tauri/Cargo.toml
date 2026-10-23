@@ -2,6 +2,7 @@
 name = "tailpiece"
 version = "0.0.1"
 description = "尾花 · 一个只在意你写了什么的 Markdown 编辑器"
+license = "MIT"
 edition = "2021"
 rust-version = "1.77"
 

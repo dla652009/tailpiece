@@ -1,3 +1,7 @@
 # 图片落在文档同级的 assets/ 里；万一文档本身就在项目内，
 # 写图不该触发 cargo 重新编译、把正在编辑的窗口掀掉。
 assets/
+
+# 构建产物与 Tauri 生成的 schema 不参与 dev 监听
+target/
+gen/schemas/
