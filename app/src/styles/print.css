@@ -1,0 +1,71 @@
+/*
+ * 打印样式：只负责把应用界面收干净。
+ * 真正要打印的正文走 export/print.ts 的隐藏 iframe，那份文档自带导出样式
+ * （见 export/html.ts 的 EXPORT_CSS），不进这里。
+ * 这里只用设计令牌与系统色，不写色值字面量。
+ */
+
+@media print {
+  @page {
+    margin: 18mm 16mm;
+  }
+
+  /* 打印一律「墨在纸上」：暗色令牌印出来是一整张黑页，用系统色摆脱主题 */
+  html {
+    color-scheme: light;
+  }
+
+  /* 标题栏、右页边结构标记、页边行号、查找条、命令面板、拖放遮罩、错误条都不上纸 */
+  .bar,
+  .marks,
+  .findbar,
+  .veil,
+  .panel,
+  .drop,
+  .error,
+  .sr,
+  .cm-margin-num {
+    display: none !important;
+  }
+
+  html,
+  body,
+  #app {
+    height: auto !important;
+    background: Canvas !important;
+    color: CanvasText !important;
+  }
+
+  /* 正文按纸色：去掉底色、阴影与滚动容器 */
+  .stage,
+  .pane-root,
+  .pane,
+  .cm-editor,
+  .cm-scroller,
+  .cm-content {
+    background: transparent !important;
+    color: CanvasText !important;
+    box-shadow: none !important;
+  }
+
+  .cm-editor {
+    height: auto !important;
+  }
+
+  .cm-scroller {
+    overflow: visible !important;
+  }
+
+  .cm-content {
+    padding: 0 !important;
+  }
+
+  /* 打印不浪费墨：底色与背景装饰不参与 */
+  *,
+  *::before,
+  *::after {
+    -webkit-print-color-adjust: economy;
+    print-color-adjust: economy;
+    box-shadow: none !important;
+  }
+}
