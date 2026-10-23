@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ViewMode } from '../shared/contracts'
 import { computed } from 'vue'
+import { useLang } from '../i18n/vue'
 import { isTauri } from '../lib/ipc'
 
 const props = defineProps<{
@@ -10,6 +11,7 @@ const props = defineProps<{
   dark: boolean
   viewMode: ViewMode
 }>()
+
 const emit = defineEmits<{
   toggleFocus: []
   toggleDark: [point: { x: number, y: number }]
@@ -18,17 +20,22 @@ const emit = defineEmits<{
   cycleViewMode: []
 }>()
 
+const { t } = useLang()
+
 /** 主题切换的水波从这枚按钮长出去，所以把按钮中心交出去 */
 function toggleTheme(event: MouseEvent) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
   emit('toggleDark', { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
 }
 
-/** 正文露多少只用一个汉字表达，悬停给全称——不做菜单、不做分段控件 */
+/**
+ * 正文露多少只用一个汉字表达，悬停给全称——不做菜单、不做分段控件。
+ * 汉字在这里是符号不是文案：两种语言都留汉字，保证 32px 条内不跳宽；全称/caption 走 i18n。
+ */
 const MODE_GLYPH: Record<ViewMode, string> = { follow: '跟', rendered: '渲', source: '源' }
-const MODE_NAME: Record<ViewMode, string> = { follow: '跟随光标', rendered: '全部渲染', source: '源码视图' }
-const modeTitle = computed(() => `呈现方式：${MODE_NAME[props.viewMode]} · 点击切换`)
-const modeAria = computed(() => `切换正文呈现方式，当前${MODE_NAME[props.viewMode]}`)
+const modeName = computed(() => t(`mode.${props.viewMode}`))
+const modeTitle = computed(() => t('titlebar.mode.title', { name: modeName.value }))
+const modeAria = computed(() => t('titlebar.mode.aria', { name: modeName.value }))
 
 async function currentWindow() {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
@@ -46,35 +53,35 @@ const tauri = isTauri()
     <div class="name" data-tauri-drag-region>
       <span class="file">{{ name }}</span>
       <span v-if="dirty" class="dot" aria-hidden="true" />
-      <span class="sr" aria-live="polite">{{ dirty ? "未保存" : "已保存" }}</span>
+      <span class="sr" aria-live="polite">{{ dirty ? t('titlebar.dirty') : t('titlebar.saved') }}</span>
     </div>
 
     <div class="actions">
       <button class="mode" :title="modeTitle" :aria-label="modeAria" @click="emit('cycleViewMode')">
         {{ MODE_GLYPH[viewMode] }}
       </button>
-      <span class="sr" aria-live="polite">{{ MODE_NAME[viewMode] }}</span>
-      <button class="act" title="打开文件" @click="emit('openFile')">
-        打开
+      <span class="sr" aria-live="polite">{{ modeName }}</span>
+      <button class="act" :title="t('titlebar.open.title')" @click="emit('openFile')">
+        {{ t('titlebar.open') }}
       </button>
-      <button class="act" title="最近文件" @click="emit('openRecent')">
-        最近
+      <button class="act" :title="t('titlebar.recent.title')" @click="emit('openRecent')">
+        {{ t('titlebar.recent') }}
       </button>
-      <button class="act" :aria-pressed="focus" title="专注模式" @click="emit('toggleFocus')">
-        {{ focus ? "退出专注" : "专注" }}
+      <button class="act" :aria-pressed="focus" :title="t('titlebar.focus.title')" @click="emit('toggleFocus')">
+        {{ focus ? t('titlebar.focus.exit') : t('titlebar.focus') }}
       </button>
-      <button class="act" :aria-pressed="dark" title="夜墨主题" @click="toggleTheme">
-        {{ dark ? "纸" : "夜墨" }}
+      <button class="act" :aria-pressed="dark" :title="t('titlebar.dark.title')" @click="toggleTheme">
+        {{ dark ? t('titlebar.dark.off') : t('titlebar.dark') }}
       </button>
       <template v-if="tauri">
         <span class="sep" />
-        <button class="win" title="最小化" @click="minimize">
+        <button class="win" :title="t('titlebar.minimize')" @click="minimize">
           –
         </button>
-        <button class="win" title="最大化" @click="toggleMax">
+        <button class="win" :title="t('titlebar.maximize')" @click="toggleMax">
           □
         </button>
-        <button class="win win--close" title="关闭" @click="close">
+        <button class="win win--close" :title="t('titlebar.close')" @click="close">
           ×
         </button>
       </template>

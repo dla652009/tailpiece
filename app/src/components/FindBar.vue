@@ -3,14 +3,15 @@ import type { EditorView } from '@codemirror/view'
 import { replaceAll, replaceNext, setSearchQuery } from '@codemirror/search'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { findMemory, findStatus, queryFromMemory, stepNext, stepPrevious, syncFindStatus } from '../editor/find'
+import { useLang } from '../i18n/vue'
 
+const props = defineProps<{ getView: () => EditorView | null }>()
+const emit = defineEmits<{ close: [] }>()
 /**
  * 顶部细条，不是 Dialog——弹窗会遮住匹配结果。
  * 搜索状态与计数都在 editor/find.ts，这里只管输入、按键与按钮。
  */
-const props = defineProps<{ getView: () => EditorView | null }>()
-const emit = defineEmits<{ close: [] }>()
-
+const { t } = useLang()
 const queryInput = ref<HTMLInputElement>()
 const replaceInput = ref<HTMLInputElement>()
 const replacing = ref(false)
@@ -21,7 +22,7 @@ const count = computed(() => {
   if (!findMemory.query)
     return ''
   if (findStatus.total === 0)
-    return '无匹配'
+    return t('find.empty')
   return `${findStatus.current}/${findStatus.total}`
 })
 
@@ -113,14 +114,14 @@ watch(() => findStatus.openCount, focusQuery)
 </script>
 
 <template>
-  <div class="findbar" role="search" aria-label="查找替换" @keydown="onKeydown">
+  <div class="findbar" role="search" :aria-label="t('find.region')" @keydown="onKeydown">
     <div class="findbar__row">
       <input
         ref="queryInput"
         v-model="findMemory.query"
         class="findbar__input"
-        placeholder="查找"
-        aria-label="查找内容"
+        :placeholder="t('find.placeholder')"
+        :aria-label="t('find.query.aria')"
         spellcheck="false"
         autocapitalize="off"
         autocomplete="off"
@@ -131,29 +132,29 @@ watch(() => findStatus.openCount, focusQuery)
         class="findbar__btn"
         :class="{ 'is-on': findMemory.regex }"
         :aria-pressed="findMemory.regex"
-        title="正则表达式"
-        aria-label="正则表达式"
+        :title="t('find.regex')"
+        :aria-label="t('find.regex')"
         @click="toggleRegex"
       >
         .*
       </button>
-      <button class="findbar__btn" title="上一个 (Shift+Enter)" aria-label="上一个" @click="prev">
+      <button class="findbar__btn" :title="t('find.prev.title', { keys: 'Shift+Enter' })" :aria-label="t('find.prev')" @click="prev">
         ↑
       </button>
-      <button class="findbar__btn" title="下一个 (Enter)" aria-label="下一个" @click="next">
+      <button class="findbar__btn" :title="t('find.next.title', { keys: 'Enter' })" :aria-label="t('find.next')" @click="next">
         ↓
       </button>
       <button
         class="findbar__btn"
         :class="{ 'is-on': replacing }"
         :aria-pressed="replacing"
-        title="替换"
-        aria-label="替换"
+        :title="t('find.replace')"
+        :aria-label="t('find.replace')"
         @click="toggleReplace"
       >
-        替换
+        {{ t('find.replace') }}
       </button>
-      <button class="findbar__btn" title="关闭 (Esc)" aria-label="关闭查找" @click="emit('close')">
+      <button class="findbar__btn" :title="t('find.close.title', { keys: 'Esc' })" :aria-label="t('find.close')" @click="emit('close')">
         ✕
       </button>
     </div>
@@ -163,16 +164,16 @@ watch(() => findStatus.openCount, focusQuery)
         ref="replaceInput"
         v-model="findMemory.replace"
         class="findbar__input"
-        placeholder="替换为"
-        aria-label="替换内容"
+        :placeholder="t('find.replace.placeholder')"
+        :aria-label="t('find.replace.aria')"
         spellcheck="false"
         autocomplete="off"
       >
       <button class="findbar__btn" @click="replaceOne">
-        替换
+        {{ t('find.replace') }}
       </button>
       <button class="findbar__btn" @click="replaceAllNow">
-        全部替换
+        {{ t('find.replaceAll') }}
       </button>
     </div>
   </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { MessageKey } from '../i18n/index.ts'
 /**
  * 命令面板：命令 / 最近文件 / 跳转标题三合一，全项目唯一浮层。
  * 只负责显示、筛选、键盘导航；条目由 App.vue 组装，选中后 emit 回去。
@@ -6,6 +7,7 @@
  */
 import type { PaletteGroup, PaletteItem } from '../shared/contracts'
 import { computed, nextTick, ref, watch } from 'vue'
+import { useLang } from '../i18n/vue'
 
 const props = withDefaults(defineProps<{
   /** 配合 v-model:open 使用；面板自己不持有开关状态 */
@@ -23,7 +25,6 @@ const props = withDefaults(defineProps<{
   onCommand?: (id: string) => boolean | void
 }>(), {
   scope: null,
-  placeholder: '输入命令、文件名或标题…',
 })
 
 const emit = defineEmits<{
@@ -32,8 +33,17 @@ const emit = defineEmits<{
   'update:open': [value: boolean]
 }>()
 
+const { t } = useLang()
+
+/** 没传 placeholder 就按当前语言给默认值；外面传了就以外面为准 */
+const placeholderText = computed(() => props.placeholder ?? t('palette.placeholder'))
+
 const GROUP_ORDER: PaletteGroup[] = ['command', 'file', 'heading']
-const GROUP_TITLE: Record<PaletteGroup, string> = { command: '命令', file: '文件', heading: '标题' }
+const GROUP_KEY: Record<PaletteGroup, MessageKey> = {
+  command: 'palette.group.command',
+  file: 'palette.group.file',
+  heading: 'palette.group.heading',
+}
 
 const query = ref('')
 const active = ref(0)
@@ -132,7 +142,7 @@ const sections = computed<Section[]>(() => {
       rows.push({ item, segments, index: index++ })
     }
     if (rows.length)
-      result.push({ group, title: GROUP_TITLE[group], rows })
+      result.push({ group, title: t(GROUP_KEY[group]), rows })
   }
   return result
 })
@@ -254,7 +264,7 @@ watch(() => props.open, (open) => {
   <Teleport to="body">
     <Transition name="palette">
       <div v-if="open" class="veil" @click.self="close">
-        <div class="panel" role="dialog" aria-modal="true" aria-label="命令面板">
+        <div class="panel" role="dialog" aria-modal="true" :aria-label="t('palette.dialog')">
           <input
             ref="inputEl"
             v-model="query"
@@ -265,15 +275,15 @@ watch(() => props.open, (open) => {
             :aria-expanded="true"
             :aria-activedescendant="rows.length ? activeId(active) : undefined"
             aria-autocomplete="list"
-            :placeholder="placeholder"
+            :placeholder="placeholderText"
             autocomplete="off"
             spellcheck="false"
             @keydown="onKeydown"
           >
 
-          <div id="tp-palette-list" ref="listEl" class="list" role="listbox" aria-label="候选">
+          <div id="tp-palette-list" ref="listEl" class="list" role="listbox" :aria-label="t('palette.list')">
             <p v-if="!rows.length" class="empty" role="presentation">
-              没有匹配
+              {{ t('palette.empty') }}
             </p>
 
             <div
@@ -311,7 +321,7 @@ watch(() => props.open, (open) => {
           </div>
 
           <p class="foot">
-            ↑↓ 选择 · ⏎ 执行 · Esc 关闭
+            {{ t('palette.foot') }}
           </p>
         </div>
       </div>
