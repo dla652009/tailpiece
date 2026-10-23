@@ -162,8 +162,18 @@ fn list_workspace(dir: String) -> Result<Vec<FileEntry>, String> {
 }
 
 #[tauri::command]
-fn save_asset(dir: String, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
-    let dir = Path::new(&dir).join("assets");
+fn save_asset(doc_path: String, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
+    // 入参是**文档路径**，不是目录：目录一律由这里推。
+    // 之前让前端算 parentDir，根目录文件会算成 "E:"，Path::new("E:").join("assets")
+    // 是盘符相对路径，Windows 会按进程当前目录解析——图就写进 src-tauri 里去了。
+    let doc = Path::new(&doc_path);
+    if !doc.is_absolute() {
+        return Err(format!("文档路径不是绝对路径：{doc_path}"));
+    }
+    let parent = doc
+        .parent()
+        .ok_or_else(|| format!("文档路径没有上级目录：{doc_path}"))?;
+    let dir = parent.join("assets");
     fs::create_dir_all(&dir).map_err(|e| format!("建 assets 目录失败：{e}"))?;
     let target = dir.join(&file_name);
     fs::write(&target, bytes).map_err(|e| format!("写图片失败：{e}"))?;
@@ -590,6 +600,27 @@ mod tests {
         assert_eq!(percent_decode("a+b.png"), "a+b.png");
         // 半截转义原样留着，不吞字符
         assert_eq!(percent_decode("x%2"), "x%2");
+    }
+
+    #[test]
+    fn save_asset_从文档路径推目录() {
+        let dir = temp_dir("asset");
+        let doc = dir.join("note.md");
+        fs::write(&doc, b"x").unwrap();
+        let saved = save_asset(
+            doc.to_string_lossy().to_string(),
+            "a.png".into(),
+            vec![1, 2, 3],
+        )
+        .unwrap();
+        assert_eq!(Path::new(&saved), dir.join("assets").join("a.png"));
+        assert_eq!(fs::read(&saved).unwrap(), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn save_asset_拒绝相对路径() {
+        // 相对路径会按进程当前目录解析，图就跑进 src-tauri 里去了
+        assert!(save_asset("note.md".into(), "a.png".into(), vec![]).is_err());
     }
 
     #[test]

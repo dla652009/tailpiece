@@ -46,17 +46,11 @@ export function assetFileName(ext: string, now = new Date(), suffix = randomSuff
   return `paste-${stamp(now)}-${suffix}.${ext}`
 }
 
-function parentDir(path: string): string {
-  const at = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
-  return at > 0 ? path.slice(0, at) : path
-}
-
-/** 落盘结果转成能直接写进 markdown 的相对路径；对不上就用 Rust 侧的固定约定 */
-function toRelative(dir: string, saved: string, fileName: string): string {
-  const base = dir.replace(/\\/g, '/').replace(/\/+$/, '')
-  const target = saved.replace(/\\/g, '/')
-  if (base && target.startsWith(`${base}/`))
-    return target.slice(base.length + 1)
+/**
+ * 图片固定落在「文档同级 assets/」下，所以写进 markdown 的相对路径永远是 `assets/<name>`。
+ * 不在前端拼路径：拼错一次（根目录文件算出 `E:`）就会把图写进进程当前目录。
+ */
+export function assetRelPath(fileName: string): string {
   return `assets/${fileName}`
 }
 
@@ -78,11 +72,11 @@ export async function saveImagePasted(
     console.warn('[asset] 不认识的图片后缀', ext)
     return null
   }
-  const dir = parentDir(docPath)
   const fileName = assetFileName(suffix)
   try {
-    const saved = await saveAsset(dir, fileName, Array.from(data))
-    return toRelative(dir, saved, fileName)
+    // Rust 侧从文档路径推目录，前端只拿「放好了」这个事实
+    await saveAsset(docPath, fileName, Array.from(data))
+    return assetRelPath(fileName)
   }
   catch (error) {
     console.warn('[asset] 图片落盘失败', error)

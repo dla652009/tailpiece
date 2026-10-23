@@ -302,14 +302,16 @@ onMounted(async () => {
   try {
     const { getCurrentWindow } = await import('@tauri-apps/api/window')
     const win = getCurrentWindow()
-    let closing = false
-    await win.onCloseRequested(async (event) => {
-      if (closing)
-        return
-      event.preventDefault()
-      await autosaver?.flush()
-      closing = true
-      await win.close()
+    // 关窗前把最后 800ms 的改动落盘。**不 preventDefault**：
+    // SDK 在 handler 结束后自己调 destroy()，所以 capabilities 必须给 core:window:allow-destroy，
+    // 否则 destroy 被权限拒掉，窗口就关不掉了。
+    await win.onCloseRequested(async () => {
+      try {
+        await autosaver?.flush()
+      }
+      catch {
+        // 落盘失败也不能拦着用户关窗
+      }
     })
   }
   catch {

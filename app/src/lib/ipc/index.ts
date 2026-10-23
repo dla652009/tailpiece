@@ -27,8 +27,9 @@ export function writeTextFile(path: string, contents: string) {
 
 export const listWorkspace = (dir: string) => invoke<FileEntry[]>('list_workspace', { dir })
 
-export function saveAsset(dir: string, fileName: string, bytes: number[]) {
-  return invoke<string>('save_asset', { dir, fileName, bytes })
+/** 落盘图片。传文档路径而不是目录：目录由 Rust 从文档路径推，前端不拼路径 */
+export function saveAsset(docPath: string, fileName: string, bytes: number[]) {
+  return invoke<string>('save_asset', { docPath, fileName, bytes })
 }
 
 export const watchWorkspace = (dir: string) => invoke<void>('watch_workspace', { dir })
