@@ -137,18 +137,18 @@
 | 桌面壳 | Tauri | 2.x（Rust stable ≥ 1.77） | 见 4.2 |
 | 前端框架 | Vue 3（`<script setup>` + TS） | 3.5+ | |
 | 构建 | Vite | 7.x | |
-| 包管理 | pnpm | 9.x | |
-| 样式 | Tailwind CSS | 4.x（`@tailwindcss/vite`） | v4 无需 postcss 配置 |
-| 组件 | shadcn-vue（reka-ui 原语） | latest | 代码进仓库，可自由改 |
+| 包管理 | pnpm | 11.x | |
+| 样式 | Tailwind CSS 4（`@tailwindcss/vite`）+ `styles/tokens.css` | 4.3+ | Tailwind 只做 preflight、令牌映射与浮层布局；正文排版一律写 CSS 变量 |
+| 组件 | shadcn-vue（reka-ui 原语，源码进仓库） | 2.x | 已落地：button / dialog / alert-dialog / command / select / slider / switch / label / separator / input |
 | 编辑器内核 | CodeMirror 6 | 6.x | 见 4.3 |
-| 状态 | Pinia | 3.x | |
-| Markdown AST | unified + remark（gfm / frontmatter / math） | — | 仅用于 TOC、导出、粘贴转换，**不参与编辑** |
-| 高亮 | Shiki（异步，带缓存） | 3.x | 主题与 VSCode 一致 |
-| 公式 | KaTeX | 0.16+ | |
-| 图表 | mermaid | 11.x | 懒加载 |
-| 图标 | lucide-vue-next | — | shadcn 默认 |
+| 状态 | 无全局状态库 | — | 单视图桌面应用，状态住在 `App.vue` 的 refs 里；Pinia 暂不引入 |
+| Markdown AST | unified + remark-parse / remark-gfm / remark-rehype / rehype-stringify | 11.x / 4.x / 11.x / 10.x | **只在导出时动态 import**，不进主包，不参与编辑 |
+| 高亮 | Shiki（异步，带缓存） | 3.x | 计划（M4 之后，按语言按需加载） |
+| 公式 | KaTeX | 0.16+ | 计划 |
+| 图表 | mermaid | 11.x | 计划 |
+| 图标 | `@lucide/vue` | 1.6+ | `lucide-vue-next` 已废弃 |
 | 路由 | 无路由 | — | 桌面应用单视图，自研面板切换 |
-| 测试 | Vitest + `cargo test` | — | 见 10.3 |
+| 测试 | `node:test` + `cargo test` | — | 前端只测 core 纯逻辑（`node --test test/*.test.ts`），不引 Vitest |
 
 ### 4.2 为什么是 Tauri 2 而不是 Electron
 
@@ -187,7 +187,20 @@
 - 组件是**复制进仓库的源码**，不是黑盒依赖——开源项目里用户能直接改样式，也方便主题系统统一接管。
 - 底座是 reka-ui（Radix 的 Vue 移植），无障碍（focus trap、aria、键盘导航）开箱可用。
 - Tailwind 4 + CSS 变量 → 主题切换只换变量，不需要维护多份样式。
-- 缺点：升级需要重新拉取组件，存在本地改动被覆盖的风险。缓解：定制写在外层包装组件（`src/components/editor/*`）里，`src/components/ui/*` 保持接近上游。
+- 缺点：升级需要重新拉取组件，存在本地改动被覆盖的风险。缓解：定制写在外层包装组件里，`src/components/ui/*` 保持接近上游。
+
+**落地情况（v0.1 之后补的一轮重构）**：最初四个浮层是手写的（`v-if` + 遮罩 + 自己兜的 Tab 循环），
+后来按要求全部换成组件：命令面板 = `Dialog` + `Command`（reka 的 Listbox）、设置面板 = `Dialog` + `Slider` /
+`Switch` / `Select` / `Label` / `Separator`、离开确认 = `AlertDialog`、标题栏与查找条 = `Button` / `Input`。
+
+这套组件默认带**阴影、圆角、黑纱遮罩**，与「不要阴影 / 不要大圆角 / 遮罩用纸色」直接冲突，所以：
+
+- 遮罩与去阴影去圆角统一在 `styles/app.css` 用两条 `[data-slot='dialog-overlay']` /
+  `[data-slot='dialog-content']` 规则收口，不逐个组件改；
+- 语义色（`--background` / `--popover` / `--border` / `--ring` / `--radius` …）全部映射到纸/墨令牌，
+  `--radius` 全 0；
+- `src/components/ui/*` 里只允许出现「上游源码 + 机械性别名替换」，观感差异一律在外层组件的 class 与
+  scoped 样式里解决。
 
 ---
 

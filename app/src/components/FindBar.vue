@@ -2,19 +2,30 @@
 import type { EditorView } from '@codemirror/view'
 import { replaceAll, replaceNext, setSearchQuery } from '@codemirror/search'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { findMemory, findStatus, queryFromMemory, stepNext, stepPrevious, syncFindStatus } from '../editor/find'
 import { useLang } from '../i18n/vue'
 
 const props = defineProps<{ getView: () => EditorView | null }>()
 const emit = defineEmits<{ close: [] }>()
+
 /**
  * 顶部细条，不是 Dialog——弹窗会遮住匹配结果。
- * 搜索状态与计数都在 editor/find.ts，这里只管输入、按键与按钮。
+ * 搜索状态与计数都在 editor/find.ts；输入框与按钮用 shadcn 的 Input / Button，只覆盖尺寸与配色。
  */
 const { t } = useLang()
-const queryInput = ref<HTMLInputElement>()
-const replaceInput = ref<HTMLInputElement>()
+
+type InputRef = InstanceType<typeof Input> | null
+
+const queryInput = ref<InputRef>(null)
+const replaceInput = ref<InputRef>(null)
 const replacing = ref(false)
+
+function elOf(input: InputRef): HTMLInputElement | undefined {
+  const node = input?.$el
+  return node instanceof HTMLInputElement ? node : undefined
+}
 
 const count = computed(() => {
   if (findStatus.error)
@@ -28,8 +39,9 @@ const count = computed(() => {
 
 function focusQuery() {
   nextTick(() => {
-    queryInput.value?.focus()
-    queryInput.value?.select()
+    const el = elOf(queryInput.value)
+    el?.focus()
+    el?.select()
   })
 }
 
@@ -70,7 +82,7 @@ function toggleRegex() {
 function toggleReplace() {
   replacing.value = !replacing.value
   if (replacing.value)
-    nextTick(() => replaceInput.value?.focus())
+    nextTick(() => elOf(replaceInput.value)?.focus())
 }
 
 function replaceOne() {
@@ -116,7 +128,7 @@ watch(() => findStatus.openCount, focusQuery)
 <template>
   <div class="findbar" role="search" :aria-label="t('find.region')" @keydown="onKeydown">
     <div class="findbar__row">
-      <input
+      <Input
         ref="queryInput"
         v-model="findMemory.query"
         class="findbar__input"
@@ -126,9 +138,10 @@ watch(() => findStatus.openCount, focusQuery)
         autocapitalize="off"
         autocomplete="off"
         @input="applyQuery"
-      >
+      />
       <span class="findbar__count" :class="{ 'is-error': !!findStatus.error || (findStatus.total === 0 && findMemory.query !== '') }" aria-live="polite">{{ count }}</span>
-      <button
+      <Button
+        variant="ghost"
         class="findbar__btn"
         :class="{ 'is-on': findMemory.regex }"
         :aria-pressed="findMemory.regex"
@@ -137,14 +150,15 @@ watch(() => findStatus.openCount, focusQuery)
         @click="toggleRegex"
       >
         .*
-      </button>
-      <button class="findbar__btn" :title="t('find.prev.title', { keys: 'Shift+Enter' })" :aria-label="t('find.prev')" @click="prev">
+      </Button>
+      <Button variant="ghost" class="findbar__btn" :title="t('find.prev.title', { keys: 'Shift+Enter' })" :aria-label="t('find.prev')" @click="prev">
         ↑
-      </button>
-      <button class="findbar__btn" :title="t('find.next.title', { keys: 'Enter' })" :aria-label="t('find.next')" @click="next">
+      </Button>
+      <Button variant="ghost" class="findbar__btn" :title="t('find.next.title', { keys: 'Enter' })" :aria-label="t('find.next')" @click="next">
         ↓
-      </button>
-      <button
+      </Button>
+      <Button
+        variant="ghost"
         class="findbar__btn"
         :class="{ 'is-on': replacing }"
         :aria-pressed="replacing"
@@ -153,14 +167,14 @@ watch(() => findStatus.openCount, focusQuery)
         @click="toggleReplace"
       >
         {{ t('find.replace') }}
-      </button>
-      <button class="findbar__btn" :title="t('find.close.title', { keys: 'Esc' })" :aria-label="t('find.close')" @click="emit('close')">
+      </Button>
+      <Button variant="ghost" class="findbar__btn" :title="t('find.close.title', { keys: 'Esc' })" :aria-label="t('find.close')" @click="emit('close')">
         ✕
-      </button>
+      </Button>
     </div>
 
     <div v-if="replacing" class="findbar__row">
-      <input
+      <Input
         ref="replaceInput"
         v-model="findMemory.replace"
         class="findbar__input"
@@ -168,13 +182,13 @@ watch(() => findStatus.openCount, focusQuery)
         :aria-label="t('find.replace.aria')"
         spellcheck="false"
         autocomplete="off"
-      >
-      <button class="findbar__btn" @click="replaceOne">
+      />
+      <Button variant="ghost" class="findbar__btn" @click="replaceOne">
         {{ t('find.replace') }}
-      </button>
-      <button class="findbar__btn" @click="replaceAllNow">
+      </Button>
+      <Button variant="ghost" class="findbar__btn" @click="replaceAllNow">
         {{ t('find.replaceAll') }}
-      </button>
+      </Button>
     </div>
   </div>
 </template>
@@ -198,17 +212,20 @@ watch(() => findStatus.openCount, focusQuery)
 .findbar__row + .findbar__row {
   border-top: 1px solid var(--rule);
 }
-.findbar__input {
+/* 细条里的输入框没有框：只有一条会发光的底线都没有，就是一行字 */
+.findbar :deep(.findbar__input) {
   flex: 1;
   min-width: 0;
+  height: auto;
   padding: 2px 0;
   font-family: var(--font-sans);
   font-size: 12px;
   color: var(--ink);
   background: transparent;
-  border: none;
+  border: 0;
+  border-radius: 0;
 }
-.findbar__input::placeholder {
+.findbar :deep(.findbar__input::placeholder) {
   color: var(--ink-faint);
 }
 .findbar__count {
@@ -223,25 +240,27 @@ watch(() => findStatus.openCount, focusQuery)
 .findbar__count.is-error {
   color: var(--mark);
 }
-.findbar__btn {
+.findbar :deep(.findbar__btn) {
+  height: auto;
   padding: 2px 6px;
   font-family: var(--font-mono);
   font-size: 11px;
+  font-weight: 400;
   color: var(--ink-faint);
-  border-radius: 3px;
+  border-radius: 0;
   transition:
     color var(--dur) var(--ease),
     background var(--dur) var(--ease);
 }
-.findbar__btn:hover {
+.findbar :deep(.findbar__btn:hover) {
   color: var(--ink);
   background: var(--wash);
 }
-.findbar__btn.is-on {
+.findbar :deep(.findbar__btn.is-on) {
   color: var(--accent);
 }
-.findbar__input:focus-visible,
-.findbar__btn:focus-visible {
+.findbar :deep(.findbar__btn:focus-visible),
+.findbar :deep(.findbar__input:focus-visible) {
   outline: 1px solid var(--accent);
   outline-offset: 1px;
 }

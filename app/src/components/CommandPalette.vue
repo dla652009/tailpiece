@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import type { MessageKey } from '../i18n/index.ts'
 /**
- * 命令面板：命令 / 最近文件 / 跳转标题三合一，全项目唯一浮层。
- * 只负责显示、筛选、键盘导航；条目由 App.vue 组装，选中后 emit 回去。
+ * 命令面板：命令 / 最近文件 / 跳转标题三合一，全应用唯一浮层。
+ * 外壳是 shadcn 的 Dialog，内部是 shadcn 的 Command（reka-ui 的 Listbox）——
+ * 筛选、↑↓ 高亮、Enter 选中、Esc 关闭、焦点陷阱都由组件负责；
+ * 条目仍由 App.vue 组装，选中后 emit 回去。
  * 命令组允许 App 先用 onCommand 接管（换一屏而不关面板），其余一律 select + close。
  */
+import type { MessageKey } from '../i18n/index.ts'
 import type { PaletteGroup, PaletteItem } from '../shared/contracts'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useLang } from '../i18n/vue'
+import PaletteBridge from './palette/PaletteBridge.vue'
 
 const props = withDefaults(defineProps<{
   /** 配合 v-model:open 使用；面板自己不持有开关状态 */
@@ -19,8 +24,8 @@ const props = withDefaults(defineProps<{
   placeholder?: string
   /**
    * 命令组的二级分流，只有 group === 'command' 时才会调用。
-   * 返回 true = App 已接管：面板保持打开，不 emit select、不清输入、焦点留在输入框
-   * （用于「跳转标题」这类换一屏的命令）；返回 false / undefined / 抛错则走默认路径（emit select + 关闭）。
+   * 返回 true = App 已接管：面板保持打开，不 emit select、焦点留在输入框
+   * （用于「跳转标题」这类换一屏的命令）；返回 false / undefined / 抛错则走默认路径。
    */
   onCommand?: (id: string) => boolean | void
 }>(), {
@@ -35,7 +40,6 @@ const emit = defineEmits<{
 
 const { t } = useLang()
 
-/** 没传 placeholder 就按当前语言给默认值；外面传了就以外面为准 */
 const placeholderText = computed(() => props.placeholder ?? t('palette.placeholder'))
 
 const GROUP_ORDER: PaletteGroup[] = ['command', 'file', 'heading']
@@ -45,112 +49,49 @@ const GROUP_KEY: Record<PaletteGroup, MessageKey> = {
   heading: 'palette.group.heading',
 }
 
+/** 搜索词住在 Command 内部，由 PaletteBridge 抛出来 */
 const query = ref('')
-const active = ref(0)
-const inputEl = ref<HTMLInputElement>()
-const listEl = ref<HTMLElement>()
+
+const groups = computed<PaletteGroup[]>(() =>
+  props.scope && !query.value.trim() ? [props.scope] : GROUP_ORDER,
+)
+
+const sections = computed(() =>
+  groups.value
+    .map(group => ({
+      group,
+      title: t(GROUP_KEY[group]),
+      rows: props.items.filter(item => item.group === group),
+    }))
+    .filter(section => section.rows.length > 0),
+)
 
 interface Segment {
   text: string
   hit: boolean
 }
 
-interface Row {
-  item: PaletteItem
-  segments: Segment[]
-  /** 摊平后的序号，键盘上下键与 aria-activedescendant 都用它 */
-  index: number
-}
-
-interface Section {
-  group: PaletteGroup
-  title: string
-  rows: Row[]
-}
-
-/**
- * 按字符顺序的子串命中：query 的每个字符都要在 text 里依次出现（空格忽略）。
- * 返回命中位置（UTF-16 偏移），没命中返回 null；q 须已是小写。中英文混排直接按字符比。
- */
-function findHits(text: string, q: string): number[] | null {
+/** 只标标签里第一次命中的那一段；命中在 keywords 里时容器不标位置（和以前一样够用） */
+function segmentsFor(item: PaletteItem): Segment[] {
+  const q = query.value.trim().toLowerCase()
   if (!q)
-    return []
-  const lower = text.toLowerCase()
-  const hits: number[] = []
-  let from = 0
-  for (const ch of q) {
-    if (ch === ' ')
-      continue
-    const at = lower.indexOf(ch, from)
-    if (at < 0)
-      return null
-    hits.push(at)
-    from = at + ch.length
-  }
-  // 极少数语言 toLowerCase 会改变长度，此时位置不可靠：只报命中，不标位置
-  return lower.length === text.length ? hits : []
-}
-
-function toSegments(text: string, hits: number[]): Segment[] {
-  if (!hits.length)
-    return [{ text, hit: false }]
+    return [{ text: item.label, hit: false }]
+  const label = item.label
+  const at = label.toLowerCase().indexOf(q)
+  if (at < 0)
+    return [{ text: label, hit: false }]
   const segments: Segment[] = []
-  let last = 0
-  for (const at of hits) {
-    if (at > last)
-      segments.push({ text: text.slice(last, at), hit: false })
-    const width = (text.codePointAt(at) ?? 0) > 0xFFFF ? 2 : 1
-    segments.push({ text: text.slice(at, at + width), hit: true })
-    last = at + width
-  }
-  if (last < text.length)
-    segments.push({ text: text.slice(last), hit: false })
+  if (at > 0)
+    segments.push({ text: label.slice(0, at), hit: false })
+  segments.push({ text: label.slice(at, at + q.length), hit: true })
+  if (at + q.length < label.length)
+    segments.push({ text: label.slice(at + q.length), hit: false })
   return segments
 }
 
-/** 标签优先；标签没中再看 hint 与 keywords，命中即可但不高亮 */
-function matchItem(item: PaletteItem, q: string): Segment[] | null {
-  if (!q)
-    return [{ text: item.label, hit: false }]
-  const labelHits = findHits(item.label, q)
-  if (labelHits)
-    return toSegments(item.label, labelHits)
-  const extras = [item.hint ?? '', ...(item.keywords ?? [])]
-  for (const extra of extras) {
-    if (findHits(extra, q))
-      return [{ text: item.label, hit: false }]
-  }
-  return null
-}
-
-const groups = computed<PaletteGroup[]>(() =>
-  props.scope && !query.value.trim() ? [props.scope] : GROUP_ORDER,
-)
-
-const sections = computed<Section[]>(() => {
-  const q = query.value.trim().toLowerCase()
-  const result: Section[] = []
-  let index = 0
-  for (const group of groups.value) {
-    const rows: Row[] = []
-    for (const item of props.items) {
-      if (item.group !== group)
-        continue
-      const segments = matchItem(item, q)
-      if (!segments)
-        continue
-      rows.push({ item, segments, index: index++ })
-    }
-    if (rows.length)
-      result.push({ group, title: t(GROUP_KEY[group]), rows })
-  }
-  return result
-})
-
-const rows = computed(() => sections.value.flatMap(section => section.rows))
-
-function activeId(index: number) {
-  return `tp-palette-${index}`
+/** 进 textContent 的隐藏文本：让「输入快捷键/拼音别名」也能命中 */
+function searchable(item: PaletteItem): string {
+  return item.keywords?.join(' ') ?? ''
 }
 
 function close() {
@@ -158,7 +99,12 @@ function close() {
   emit('close')
 }
 
-/** App 是否接管了这条命令；App 回抛出意外错误时退回默认路径，别把面板卡死 */
+function onOpenChange(value: boolean) {
+  if (!value)
+    close()
+}
+
+/** App 是否接管了这条命令；App 抛出意外错误时退回默认路径，别把面板卡死 */
 function tookByApp(id: string): boolean {
   try {
     return props.onCommand?.(id) === true
@@ -172,248 +118,117 @@ function choose(item: PaletteItem) {
   // 命令组先给 App 一次接管机会（换 scope 之类），其余分组直接走默认路径
   if (item.group === 'command' && props.onCommand && tookByApp(item.id))
     return
-  chooseItem(item)
-}
-
-/** 默认路径：把选中项上报并关闭面板 */
-function chooseItem(item: PaletteItem) {
   emit('select', item)
   close()
 }
-
-function move(step: number) {
-  const total = rows.value.length
-  if (!total)
-    return
-  active.value = Math.min(Math.max(active.value + step, 0), total - 1)
-}
-
-function onKeydown(e: KeyboardEvent) {
-  switch (e.key) {
-    case 'ArrowDown':
-      e.preventDefault()
-      e.stopPropagation()
-      move(1)
-      break
-    case 'ArrowUp':
-      e.preventDefault()
-      e.stopPropagation()
-      move(-1)
-      break
-    case 'Enter': {
-      e.preventDefault()
-      e.stopPropagation()
-      const row = rows.value[active.value]
-      if (row)
-        choose(row.item)
-      break
-    }
-    case 'Escape':
-      e.preventDefault()
-      e.stopPropagation()
-      close()
-      break
-    case 'Tab':
-      // 浮层里只有输入框一个落点，别把 Tab 漏到编辑器
-      e.preventDefault()
-      e.stopPropagation()
-      break
-    default:
-      break
-  }
-}
-
-function scrollActiveIntoView() {
-  listEl.value?.querySelector(`[data-index="${active.value}"]`)?.scrollIntoView({ block: 'nearest' })
-}
-
-watch(query, () => {
-  active.value = 0
-})
-
-watch(() => rows.value.length, (total) => {
-  if (active.value > total - 1)
-    active.value = Math.max(0, total - 1)
-})
-
-// 换分组 = 换一屏：清掉上一屏的输入，否则非空 query 会把 scope 盖掉（选中 command 后由 App 改 scope 走到这里）
-watch(() => props.scope, () => {
-  active.value = 0
-  if (props.open && query.value)
-    query.value = ''
-})
-
-watch(active, () => {
-  scrollActiveIntoView()
-})
-
-// 每次打开都回到干净状态，并把焦点交给输入框
-watch(() => props.open, (open) => {
-  if (!open)
-    return
-  query.value = ''
-  active.value = 0
-  nextTick(() => {
-    inputEl.value?.focus()
-    listEl.value?.scrollTo({ top: 0 })
-  })
-}, { immediate: true })
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="palette">
-      <div v-if="open" class="veil" @click.self="close">
-        <div class="panel" role="dialog" aria-modal="true" :aria-label="t('palette.dialog')">
-          <input
-            ref="inputEl"
-            v-model="query"
-            class="field"
-            type="text"
-            role="combobox"
-            aria-controls="tp-palette-list"
-            :aria-expanded="true"
-            :aria-activedescendant="rows.length ? activeId(active) : undefined"
-            aria-autocomplete="list"
-            :placeholder="placeholderText"
-            autocomplete="off"
-            spellcheck="false"
-            @keydown="onKeydown"
+  <Dialog :open="open" @update:open="onOpenChange">
+    <DialogContent
+      :show-close-button="false"
+      class="palette top-[15vh] max-h-[60vh] w-[min(30rem,calc(100vw-3rem))] max-w-[30rem] translate-y-0 flex-col gap-0 rounded-none border-rule bg-paper p-0 text-ink shadow-none"
+    >
+      <DialogHeader class="sr-only">
+        <DialogTitle>{{ t('palette.dialog') }}</DialogTitle>
+        <DialogDescription>{{ placeholderText }}</DialogDescription>
+      </DialogHeader>
+
+      <Command class="bg-paper text-ink">
+        <PaletteBridge @query="value => (query = value)" />
+        <CommandInput :placeholder="placeholderText" class="palette__input" />
+        <CommandList class="max-h-[calc(60vh-5rem)] py-1">
+          <CommandEmpty class="palette__empty">
+            {{ t('palette.empty') }}
+          </CommandEmpty>
+          <CommandGroup
+            v-for="section in sections"
+            :key="section.group"
+            :heading="section.title"
+            class="palette__group p-0"
           >
-
-          <div id="tp-palette-list" ref="listEl" class="list" role="listbox" :aria-label="t('palette.list')">
-            <p v-if="!rows.length" class="empty" role="presentation">
-              {{ t('palette.empty') }}
-            </p>
-
-            <div
-              v-for="section in sections"
-              :key="section.group"
-              class="group"
-              role="group"
-              :aria-label="section.title"
+            <CommandItem
+              v-for="item in section.rows"
+              :key="item.id"
+              :value="item.id"
+              class="palette__row"
+              @select="choose(item)"
             >
-              <p class="group__title" aria-hidden="true">
-                {{ section.title }}
-              </p>
-              <div
-                v-for="row in section.rows"
-                :id="activeId(row.index)"
-                :key="row.item.id"
-                :data-index="row.index"
-                class="row"
-                :class="{ 'row--on': row.index === active }"
-                role="option"
-                :aria-selected="row.index === active"
-                @mousemove="active = row.index"
-                @click="choose(row.item)"
-              >
-                <span class="row__label">
-                  <span
-                    v-for="(seg, i) in row.segments"
-                    :key="i"
-                    :class="{ 'is-hit': seg.hit }"
-                  >{{ seg.text }}</span>
-                </span>
-                <span v-if="row.item.hint" class="row__hint">{{ row.item.hint }}</span>
-              </div>
-            </div>
-          </div>
-
-          <p class="foot">
-            {{ t('palette.foot') }}
-          </p>
-        </div>
-      </div>
-    </Transition>
-  </Teleport>
+              <span class="palette__label">
+                <span
+                  v-for="(seg, i) in segmentsFor(item)"
+                  :key="i"
+                  :class="{ 'is-hit': seg.hit }"
+                >{{ seg.text }}</span>
+              </span>
+              <span v-if="item.hint" class="palette__hint">{{ item.hint }}</span>
+              <span v-if="searchable(item)" class="sr-only">{{ searchable(item) }}</span>
+            </CommandItem>
+          </CommandGroup>
+        </CommandList>
+        <p class="palette__foot">
+          {{ t('palette.foot') }}
+        </p>
+      </Command>
+    </DialogContent>
+  </Dialog>
 </template>
 
 <style scoped>
-.veil {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 15vh 0 0;
-  /* 用纸色把正文褪下去：亮色变淡、夜墨变深，比黑纱更贴合排版气质 */
-  background: color-mix(in srgb, var(--paper) 45%, transparent);
-}
-
-.panel {
-  display: flex;
-  flex-direction: column;
-  width: min(30rem, calc(100vw - 3rem));
-  max-height: 60vh;
-  background: var(--paper);
-  border: 1px solid var(--rule);
-  transition: transform var(--dur) var(--ease);
-}
-
-.field {
-  flex: none;
-  width: 100%;
-  padding: 12px 16px;
-  border: 0;
-  border-bottom: 1px solid var(--rule);
-  background: none;
-  color: var(--ink);
+/* 只做「这套设计需要、但组件默认没有」的覆盖：底色/边框/圆角/阴影走 class，这里管排版 */
+.palette__input {
+  height: 2.75rem;
+  padding: 0 1rem;
+  border-radius: 0;
   font: 400 14px/1.4 var(--font-sans);
-  outline: none;
 }
 
-.field::placeholder {
-  color: var(--ink-faint);
-}
-
-.list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
+.palette :deep([data-slot='command-input-wrapper']) {
+  height: auto;
+  gap: 0.5rem;
   padding: 4px 0;
-  scrollbar-width: thin;
+  border-bottom: 1px solid var(--rule);
 }
 
-.empty {
-  margin: 0;
+.palette :deep([data-slot='command-input-wrapper'] svg) {
+  margin-left: 1rem;
+  opacity: 0.25;
+}
+
+.palette__empty {
   padding: 22px 16px;
   color: var(--ink-faint);
   font: 400 12px/1.4 var(--font-sans);
-  text-align: center;
 }
 
-.group + .group {
+.palette__group + .palette__group {
   border-top: 1px solid var(--rule);
 }
 
-.group__title {
-  margin: 0;
+.palette :deep([data-slot='command-group-heading']) {
   padding: 8px 16px 3px;
   color: var(--ink-faint);
   font: 400 10px/1.4 var(--font-mono);
   letter-spacing: 0.14em;
 }
 
-.row {
+.palette__row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
   padding: 6px 16px;
+  border-radius: 0;
   color: var(--ink-soft);
   font: 400 13px/1.5 var(--font-sans);
-  cursor: pointer;
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
-.row--on {
+.palette__row[data-highlighted] {
   background: var(--wash);
   color: var(--ink);
 }
 
-.row__label {
+.palette__label {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -425,7 +240,7 @@ watch(() => props.open, (open) => {
   color: var(--accent);
 }
 
-.row__hint {
+.palette__hint {
   flex: 0 1 auto;
   max-width: 60%;
   overflow: hidden;
@@ -436,32 +251,16 @@ watch(() => props.open, (open) => {
   text-overflow: ellipsis;
 }
 
-.row--on .row__hint {
+.palette__row[data-highlighted] .palette__hint {
   color: var(--ink-soft);
 }
 
-.foot {
-  flex: none;
+.palette__foot {
   margin: 0;
   padding: 6px 16px;
   border-top: 1px solid var(--rule);
   color: var(--ink-faint);
   font: 400 10px/1.5 var(--font-mono);
   letter-spacing: 0.04em;
-}
-
-.palette-enter-active,
-.palette-leave-active {
-  transition: opacity var(--dur) var(--ease);
-}
-
-.palette-enter-from,
-.palette-leave-to {
-  opacity: 0;
-}
-
-.palette-enter-from .panel,
-.palette-leave-to .panel {
-  transform: translateY(-4px);
 }
 </style>

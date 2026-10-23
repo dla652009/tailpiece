@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ViewMode } from '../shared/contracts'
 import { computed } from 'vue'
+import { Button } from '@/components/ui/button'
 import { useLang } from '../i18n/vue'
 import { isTauri } from '../lib/ipc'
 
@@ -57,33 +58,33 @@ const tauri = isTauri()
     </div>
 
     <div class="actions">
-      <button class="mode" :title="modeTitle" :aria-label="modeAria" @click="emit('cycleViewMode')">
+      <Button variant="ghost" class="mode" :title="modeTitle" :aria-label="modeAria" @click="emit('cycleViewMode')">
         {{ MODE_GLYPH[viewMode] }}
-      </button>
+      </Button>
       <span class="sr" aria-live="polite">{{ modeName }}</span>
-      <button class="act" :title="t('titlebar.open.title')" @click="emit('openFile')">
+      <Button variant="ghost" class="act" :title="t('titlebar.open.title')" @click="emit('openFile')">
         {{ t('titlebar.open') }}
-      </button>
-      <button class="act" :title="t('titlebar.recent.title')" @click="emit('openRecent')">
+      </Button>
+      <Button variant="ghost" class="act" :title="t('titlebar.recent.title')" @click="emit('openRecent')">
         {{ t('titlebar.recent') }}
-      </button>
-      <button class="act" :aria-pressed="focus" :title="t('titlebar.focus.title')" @click="emit('toggleFocus')">
+      </Button>
+      <Button variant="ghost" class="act" :aria-pressed="focus" :title="t('titlebar.focus.title')" @click="emit('toggleFocus')">
         {{ focus ? t('titlebar.focus.exit') : t('titlebar.focus') }}
-      </button>
-      <button class="act" :aria-pressed="dark" :title="t('titlebar.dark.title')" @click="toggleTheme">
+      </Button>
+      <Button variant="ghost" class="act" :aria-pressed="dark" :title="t('titlebar.dark.title')" @click="toggleTheme">
         {{ dark ? t('titlebar.dark.off') : t('titlebar.dark') }}
-      </button>
+      </Button>
       <template v-if="tauri">
         <span class="sep" />
-        <button class="win" :title="t('titlebar.minimize')" @click="minimize">
+        <Button variant="ghost" class="win" :title="t('titlebar.minimize')" @click="minimize">
           –
-        </button>
-        <button class="win" :title="t('titlebar.maximize')" @click="toggleMax">
+        </Button>
+        <Button variant="ghost" class="win" :title="t('titlebar.maximize')" @click="toggleMax">
           □
-        </button>
-        <button class="win win--close" :title="t('titlebar.close')" @click="close">
+        </Button>
+        <Button variant="ghost" class="win win--close" :title="t('titlebar.close')" @click="close">
           ×
-        </button>
+        </Button>
       </template>
     </div>
   </header>
@@ -119,40 +120,40 @@ const tauri = isTauri()
   align-items: center;
   gap: 2px;
 }
-.act,
-.win {
-  font-size: 11px;
-  color: var(--ink-faint);
+/* 标题栏里的动作按钮只是「一行字」：高度、内边距、字号全部压回原本的 32px 条 */
+.actions :deep(.act),
+.actions :deep(.win) {
+  height: auto;
   padding: 3px 8px;
-  border-radius: 3px;
-  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ink-faint);
+  border-radius: 0;
 }
-.act:hover,
-.win:hover {
-  color: var(--ink);
-  background: var(--wash);
-}
-.act[aria-pressed="true"] {
+.actions :deep(.act[aria-pressed='true']) {
   color: var(--accent);
 }
 /* 呈现方式状态灯：一枚汉字，点一下轮换；hover 只变墨色，不加底纹（它不是动作，是状态） */
-.mode {
+.actions :deep(.mode) {
+  height: auto;
   min-width: 22px;
   padding: 3px 4px;
   color: var(--ink-faint);
   font-size: 12px;
+  font-weight: 400;
   line-height: 1;
   letter-spacing: 0.02em;
-  transition: color var(--dur) var(--ease);
+  border-radius: 0;
 }
-.mode:hover {
+.actions :deep(.mode:hover) {
   color: var(--ink);
+  background: transparent;
 }
 .win {
   width: 30px;
   text-align: center;
 }
-.win--close:hover {
+.actions :deep(.win--close:hover) {
   color: var(--mark);
 }
 .sep {
