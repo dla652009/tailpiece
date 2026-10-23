@@ -18,6 +18,8 @@ export interface Settings {
   measure: number
   /** 段末尾花 */
   showTail: boolean
+  /** 自动保存总开关 */
+  autosave: boolean
   /** 自动保存间隔 ms */
   autosaveDelay: number
 }
@@ -38,6 +40,7 @@ function sanitize(input: Partial<Prefs>): Settings {
     fontSize: clampNumber(input.fontSize, 'fontSize'),
     measure: clampNumber(input.measure, 'measure'),
     showTail: typeof input.showTail === 'boolean' ? input.showTail : SETTING_DEFAULTS.showTail,
+    autosave: typeof input.autosave === 'boolean' ? input.autosave : SETTING_DEFAULTS.autosave,
     autosaveDelay: clampNumber(input.autosaveDelay, 'autosaveDelay'),
   }
 }
@@ -50,13 +53,14 @@ export function fromPrefs(prefs: Prefs): Settings {
 /** 面板初始值，就是 SETTING_DEFAULTS 的合法形态 */
 export const DEFAULT_SETTINGS: Settings = sanitize({})
 
-/** 面板状态 → savePrefs 补丁，只带这四个键 */
+/** 面板状态 → savePrefs 补丁，只带这几个键 */
 export function toPrefsPatch(settings: Settings): Partial<Prefs> {
   const next = sanitize(settings)
   return {
     fontSize: next.fontSize,
     measure: next.measure,
     showTail: next.showTail,
+    autosave: next.autosave,
     autosaveDelay: next.autosaveDelay,
   }
 }
@@ -64,6 +68,7 @@ export function toPrefsPatch(settings: Settings): Partial<Prefs> {
 /**
  * 把设置落到 :root：字号、版心、尾花开合都走 CSS 变量与 data 属性。
  * 版心只写用户值（--measure-user）：封顶与窄窗退化在 tokens.css，这里不掺和。
+ * data-autosave 暂时只是钩子，留给以后的状态提示。
  */
 export function applySettings(
   settings: Settings,
@@ -73,4 +78,5 @@ export function applySettings(
   root.style.setProperty('--text-size', `${next.fontSize}px`)
   root.style.setProperty('--measure-user', `${next.measure}em`)
   root.dataset.tail = next.showTail ? 'on' : 'off'
+  root.dataset.autosave = next.autosave ? 'on' : 'off'
 }

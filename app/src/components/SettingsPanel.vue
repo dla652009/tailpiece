@@ -37,6 +37,10 @@ function onShowTail(e: Event) {
   patch({ showTail: (e.target as HTMLInputElement).checked })
 }
 
+function onAutosave(e: Event) {
+  patch({ autosave: (e.target as HTMLInputElement).checked })
+}
+
 // 语言只往上抛，真正切换与落盘由 App.vue 做
 function onLang(e: Event) {
   emit('update:lang', (e.target as HTMLSelectElement).value as Lang)
@@ -161,15 +165,32 @@ onMounted(async () => {
               {{ t('set.behavior') }}
             </h3>
 
-            <div class="field">
-              <div class="field__head">
+            <div class="field field--row">
+              <div class="field__text">
                 <label class="field__label" for="set-autosave">{{ t('set.autosave') }}</label>
-                <span class="field__value">{{ delayText }}</span>
+                <p class="field__note">
+                  {{ t('set.autosaveNote') }}
+                </p>
               </div>
               <input
                 id="set-autosave"
+                class="field__check"
+                type="checkbox"
+                :checked="settings.autosave"
+                @change="onAutosave"
+              >
+            </div>
+
+            <div class="field" :class="{ 'field--off': !settings.autosave }">
+              <div class="field__head field__head--right">
+                <span class="field__value">{{ delayText }}</span>
+              </div>
+              <input
+                id="set-autosave-delay"
                 class="field__range"
                 type="range"
+                :aria-label="t('set.autosave')"
+                :disabled="!settings.autosave"
                 :min="RANGES.autosaveDelay.min"
                 :max="RANGES.autosaveDelay.max"
                 :step="RANGES.autosaveDelay.step"
@@ -322,6 +343,16 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+/* 关掉自动保存后，间隔那一行整块变灰、不吃点击 */
+.field--off {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.field__head--right {
+  justify-content: flex-end;
 }
 
 .field__text {

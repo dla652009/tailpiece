@@ -71,6 +71,11 @@ export default {
   'app.empty.open': '打开文件',
   'app.empty.keys': 'Ctrl / ⌘ + O 打开 · Ctrl / ⌘ + N 新建 · Ctrl / ⌘ + S 保存 · Ctrl / ⌘ + K 命令',
   'app.heading.line': '第 {line} 行',
+  'app.unsaved.title': '还有没保存的改动',
+  'app.unsaved.message': '「{name}」改过之后还没保存，要先存一下吗？',
+  'app.unsaved.save': '保存',
+  'app.unsaved.discard': '丢弃',
+  'app.unsaved.cancel': '取消',
 
   // 设置面板（SettingsPanel.vue）
   'set.title': '设置',
@@ -82,6 +87,7 @@ export default {
   'set.showTailNote': '段末的小记号，关掉也行。',
   'set.behavior': '行为',
   'set.autosave': '自动保存',
+  'set.autosaveNote': '关掉后，离开文档前会问一句要不要保存。',
   'set.millisecond': '{ms} 毫秒',
   'set.second': '{s} 秒',
   'set.lang': '语言',

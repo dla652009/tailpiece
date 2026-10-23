@@ -73,6 +73,11 @@ const en: Record<keyof typeof zhDict, string> = {
   'app.empty.open': 'Open file',
   'app.empty.keys': 'Ctrl / ⌘ + O open · Ctrl / ⌘ + N new · Ctrl / ⌘ + S save · Ctrl / ⌘ + K commands',
   'app.heading.line': 'line {line}',
+  'app.unsaved.title': 'Unsaved changes',
+  'app.unsaved.message': '“{name}” has unsaved changes. Save before leaving?',
+  'app.unsaved.save': 'Save',
+  'app.unsaved.discard': 'Discard',
+  'app.unsaved.cancel': 'Cancel',
 
   // 设置面板（SettingsPanel.vue）
   'set.title': 'Settings',
@@ -84,6 +89,7 @@ const en: Record<keyof typeof zhDict, string> = {
   'set.showTailNote': 'The small mark at the end of a paragraph. Turn it off if you like.',
   'set.behavior': 'Behavior',
   'set.autosave': 'Autosave',
+  'set.autosaveNote': 'When off, leaving a document asks whether to save first.',
   'set.millisecond': '{ms} ms',
   'set.second': '{s} s',
   'set.lang': 'Language',

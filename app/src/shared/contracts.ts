@@ -99,6 +99,7 @@ export const SETTING_DEFAULTS = {
   fontSize: 17,
   measure: 48,
   showTail: true,
+  autosave: false,
   autosaveDelay: 800,
 } as const
 
@@ -119,6 +120,8 @@ export interface Prefs {
   measure?: number
   /** 文档末尾是否画尾花，缺省 SETTING_DEFAULTS.showTail */
   showTail?: boolean
+  /** 是否自动保存，缺省关（关了以后离开文档前必须问一句） */
+  autosave?: boolean
   /** 自动保存间隔 ms，缺省 SETTING_DEFAULTS.autosaveDelay */
   autosaveDelay?: number
   /** 界面语言，缺省 zh */

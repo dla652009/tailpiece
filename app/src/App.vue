@@ -4,6 +4,7 @@ import type { Settings } from './lib/settings'
 import type { HeadingInfo, Lang, PaletteGroup, PaletteItem, RecentFile, ViewMode } from './shared/contracts'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CommandPalette from './components/CommandPalette.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import EditorPane from './components/EditorPane.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import TitleBar from './components/TitleBar.vue'
@@ -49,6 +50,55 @@ const name = computed(() => {
   return parts[parts.length - 1] || t('app.untitled')
 })
 const dirty = computed(() => doc.value !== saved.value)
+
+// —— 离开前的守卫 ——
+
+/** 三选一的答案：保存 / 丢弃 / 取消 */
+type UnsavedChoice = 'save' | 'discard' | 'cancel'
+
+const unsavedOpen = ref(false)
+let unsavedAnswer: ((choice: UnsavedChoice) => void) | null = null
+
+function askUnsaved(): Promise<UnsavedChoice> {
+  unsavedOpen.value = true
+  return new Promise((resolve) => {
+    unsavedAnswer = resolve
+  })
+}
+
+function answerUnsaved(choice: UnsavedChoice) {
+  unsavedOpen.value = false
+  const resolve = unsavedAnswer
+  unsavedAnswer = null
+  resolve?.(choice)
+}
+
+/**
+ * 离开当前文档前问一句：true = 可以离开。
+ * 自动保存开着就静默落盘（用户已经授权"随时写"）；关着必须问，不问就会丢东西。
+ */
+async function confirmLeave(): Promise<boolean> {
+  // 已经在问了就别叠一层：前一个 promise 会永远没人 resolve
+  if (unsavedOpen.value)
+    return false
+  if (!dirty.value)
+    return true
+  if (settings.value.autosave) {
+    try {
+      await saveQuiet()
+    }
+    catch {
+      // 落盘失败也别把人扣在文档里，交给后面的判断
+    }
+    return !dirty.value
+  }
+  const choice = await askUnsaved()
+  if (choice === 'save') {
+    await save()
+    return !dirty.value
+  }
+  return choice === 'discard'
+}
 
 /** 面板右侧灰字用：只留最后两级目录 */
 function dirOf(p: string): string {
@@ -96,7 +146,8 @@ async function saveQuiet(): Promise<void> {
 let autosaver: Autosaver | null = null
 
 watch(doc, () => {
-  if (opened.value && path.value)
+  // 自动保存默认关：关着就只标脏（朱点），落盘交给 ⌘S 或离开前的确认框
+  if (opened.value && path.value && settings.value.autosave)
     autosaver?.schedule()
 })
 
@@ -119,8 +170,9 @@ async function open() {
     const picked = await openFile()
     if (!picked)
       return
-    // 换文件前先把当前文档的最后一笔落盘，别把没保存的改动丢在切换里
-    await autosaver?.flush()
+    // 换文件前先处理当前文档：没保存就要问一句（自动保存开着则静默落盘）
+    if (!(await confirmLeave()))
+      return
     remember(picked.path, picked.text)
   }
   catch (e) {
@@ -139,8 +191,9 @@ async function openPath(target: string) {
       error.value = t('app.error.browser')
       return
     }
+    if (!(await confirmLeave()))
+      return
     const text = await readTextFile(target)
-    await autosaver?.flush()
     remember(target, text)
   }
   catch (e) {
@@ -166,7 +219,9 @@ async function save() {
   }
 }
 
-function newDoc() {
+async function newDoc() {
+  if (!(await confirmLeave()))
+    return
   path.value = null
   saved.value = ''
   doc.value = ''
@@ -267,7 +322,7 @@ function onCommand(id: string): boolean {
 
 function runCommand(id: string) {
   switch (id) {
-    case 'file.new': return newDoc()
+    case 'file.new': return void newDoc()
     case 'file.open': return void open()
     case 'file.save': return void save()
     case 'file.saveAs': return void saveAs()
@@ -326,6 +381,9 @@ function onSelect(item: PaletteItem) {
 // —— 快捷键 ——
 
 function onKey(e: KeyboardEvent) {
+  // 确认框开着的时候别再让快捷键穿透进来（⌘N / ⌘O 会再问一遍，把答案弄丢）
+  if (unsavedOpen.value)
+    return
   const mod = e.ctrlKey || e.metaKey
   if (!mod)
     return
@@ -367,7 +425,7 @@ function onKey(e: KeyboardEvent) {
   }
   else if (key === 'n') {
     e.preventDefault()
-    newDoc()
+    void newDoc()
   }
 }
 
@@ -451,20 +509,17 @@ onMounted(async () => {
     return
   }
 
-  // 关窗前把最后 800ms 的改动落盘，再真正关
+  // 关窗前处理还没保存的改动，然后让 SDK 自己 destroy
   try {
     const { getCurrentWindow } = await import('@tauri-apps/api/window')
     const win = getCurrentWindow()
-    // 关窗前把最后 800ms 的改动落盘。**不 preventDefault**：
-    // SDK 在 handler 结束后自己调 destroy()，所以 capabilities 必须给 core:window:allow-destroy，
-    // 否则 destroy 被权限拒掉，窗口就关不掉了。
-    await win.onCloseRequested(async () => {
-      try {
-        await autosaver?.flush()
-      }
-      catch {
-        // 落盘失败也不能拦着用户关窗
-      }
+    // **能走就别 preventDefault**：SDK 在 handler 结束后自己调 destroy()，
+    // capabilities 必须给 core:window:allow-destroy，否则 destroy 被权限拒掉、窗口关不掉。
+    // 只有用户在确认框里选了「取消」才拦这一次（拦下后窗口留着，改动也还在）。
+    await win.onCloseRequested(async (event) => {
+      if (await confirmLeave())
+        return
+      event.preventDefault()
     })
   }
   catch {
@@ -612,6 +667,16 @@ watch(settings, async (value) => {
       @update:settings="settings = $event"
       @update:lang="onLang"
       @close="settingsOpen = false"
+    />
+
+    <ConfirmDialog
+      :open="unsavedOpen"
+      :name="name"
+      title-key="app.unsaved.title"
+      message-key="app.unsaved.message"
+      @save="answerUnsaved('save')"
+      @discard="answerUnsaved('discard')"
+      @cancel="answerUnsaved('cancel')"
     />
 
     <Transition name="veil">

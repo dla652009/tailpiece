@@ -69,6 +69,9 @@ pub struct Prefs {
     /// 段末尾花开关，None 表示用户没调过
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_tail: Option<bool>,
+    /// 自动保存总开关，None 表示用户没调过（前端按关处理）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub autosave: Option<bool>,
     /// 自动保存间隔（ms），200–5000
     #[serde(skip_serializing_if = "Option::is_none")]
     pub autosave_delay: Option<f64>,
@@ -93,6 +96,7 @@ struct PrefsPatch {
     font_size: Option<f64>,
     measure: Option<f64>,
     show_tail: Option<bool>,
+    autosave: Option<bool>,
     autosave_delay: Option<f64>,
 }
 
@@ -136,6 +140,9 @@ impl PrefsPatch {
         }
         if let Some(show_tail) = self.show_tail {
             base.show_tail = Some(show_tail);
+        }
+        if let Some(autosave) = self.autosave {
+            base.autosave = Some(autosave);
         }
         if let Some(autosave_delay) = self.autosave_delay {
             base.autosave_delay = Some(autosave_delay);
@@ -704,6 +711,7 @@ mod tests {
             font_size: Some(18.0),
             measure: Some(52.0),
             show_tail: Some(false),
+            autosave: Some(true),
             autosave_delay: Some(1200.0),
         }
     }
@@ -893,11 +901,12 @@ mod tests {
         assert_eq!(read.font_size, Some(18.0));
         assert_eq!(read.measure, Some(52.0));
         assert_eq!(read.show_tail, Some(false));
+        assert_eq!(read.autosave, Some(true));
         assert_eq!(read.autosave_delay, Some(1200.0));
 
         // 落盘用 camelCase，前端读得懂
         let value = serde_json::to_value(&prefs).unwrap();
-        for key in ["fontSize", "measure", "showTail", "autosaveDelay"] {
+        for key in ["fontSize", "measure", "showTail", "autosave", "autosaveDelay"] {
             assert!(value.get(key).is_some(), "配置里缺 {key}");
         }
     }
@@ -945,6 +954,7 @@ mod tests {
         assert!(read.font_size.is_none());
         assert!(read.measure.is_none());
         assert!(read.show_tail.is_none());
+        assert!(read.autosave.is_none());
         assert!(read.autosave_delay.is_none());
         assert_eq!(read.last_file.as_deref(), Some("C:/a.md"));
 
@@ -954,16 +964,37 @@ mod tests {
         assert_eq!(part.font_size, Some(19.0));
         assert_eq!(part.show_tail, Some(true));
         assert!(part.measure.is_none());
+        assert!(part.autosave.is_none());
         assert!(part.autosave_delay.is_none());
+    }
+
+    #[test]
+    fn autosave_toggle_roundtrip_and_omitted_when_unset() {
+        let dir = temp_dir("prefs-autosave");
+        let file = dir.join("prefs.json");
+
+        // 关掉自动保存也要能存住（false 不能和「没设置过」混为一谈）
+        let mut prefs = sample_prefs();
+        prefs.autosave = Some(false);
+        write_prefs(&file, &prefs).unwrap();
+        assert_eq!(read_prefs_file(&file).unwrap().autosave, Some(false));
+
+        // 没设置过就不写这个键，老前端读到的是 undefined 而不是 null
+        let mut unset = sample_prefs();
+        unset.autosave = None;
+        let value = serde_json::to_value(&unset).unwrap();
+        assert!(value.get("autosave").is_none());
     }
 
     #[test]
     fn patch_applies_settings_and_keeps_others() {
         let mut base = sample_prefs();
-        let patch: PrefsPatch = serde_json::from_str(r#"{"fontSize":20,"showTail":true}"#).unwrap();
+        let patch: PrefsPatch =
+            serde_json::from_str(r#"{"fontSize":20,"showTail":true,"autosave":false}"#).unwrap();
         patch.apply(&mut base);
         assert_eq!(base.font_size, Some(20.0));
         assert_eq!(base.show_tail, Some(true));
+        assert_eq!(base.autosave, Some(false));
         // 没提到的字段照旧
         assert_eq!(base.measure, Some(52.0));
         assert_eq!(base.autosave_delay, Some(1200.0));
