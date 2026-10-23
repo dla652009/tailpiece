@@ -183,7 +183,8 @@ interface FakeEvent {
 class FakeEl {
   children: FakeEl[] = []
   parent: FakeEl | null = null
-  textContent = ''
+  /** 文本节点的内容；有子节点时 textContent 由它们拼出来（照真 DOM 的行为） */
+  text = ''
   className = ''
   focused = false
   style = { cssText: '' }
@@ -194,6 +195,15 @@ class FakeEl {
     add: (name: string) => { this.classes.add(name) },
     remove: (name: string) => { this.classes.delete(name) },
     contains: (name: string) => this.classes.has(name),
+  }
+
+  get textContent(): string {
+    return this.children.length > 0 ? this.children.map(child => child.textContent).join('') : this.text
+  }
+
+  set textContent(value: string) {
+    this.children = []
+    this.text = String(value)
   }
 
   dataset: Record<string, string>
@@ -285,6 +295,11 @@ class FakeEl {
 // widget 的 create() 用的是全局 document
 ;(globalThis as unknown as { document: unknown }).document = {
   createElement: (tagName: string) => new FakeEl(tagName),
+  createTextNode: (text: string) => {
+    const node = new FakeEl('#text')
+    node.text = String(text)
+    return node
+  },
 }
 
 const sleep = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -636,4 +651,38 @@ test('表格 widget：操作条按当前焦点格定位，没有焦点才回落�
   const next = calls[0][2].split('\n')
   assert.equal(next.length, 5)
   assert.equal(next[3], '|   |   |')
+})
+
+// ---- 单元格行内 markdown：非聚焦渲染，聚焦露源码 ----
+
+test('表格 widget：非聚焦渲染行内 markdown，聚焦退回源码', () => {
+  const lines = ['| 说明 | 值 |', '|---|---|', '| **粗** 和 `码` | 1 |', '']
+  const span = scanTable(lines)[0]
+  const wrapper = span.create({ from: span.from, to: span.to, activate: () => {}, edit: () => {} }) as unknown as FakeEl
+  const td = wrapper.all('td')[0]
+
+  // 渲染态：真的是 strong / code 元素，不是带星号的纯文本
+  assert.equal(td.textContent, '粗 和 码')
+  assert.equal(td.all('strong')[0]?.textContent, '粗')
+  assert.equal(td.all('code')[0]?.textContent, '码')
+  assert.equal(td.getAttribute('data-source'), '**粗** 和 `码`')
+
+  // 聚焦：露出源码，方便直接改
+  wrapper.fire('focusin', { target: td })
+  assert.equal(td.textContent, '**粗** 和 `码`')
+  assert.equal(td.all('strong').length, 0)
+
+  // 失焦：按源码重画回渲染态
+  wrapper.fire('focusout', { target: td })
+  assert.equal(td.all('strong')[0]?.textContent, '粗')
+  assert.equal(td.all('code')[0]?.textContent, '码')
+})
+
+test('表格 widget：空单元格渲染态留零宽占位，不会塌成看不见的细条', () => {
+  const lines = ['| a | b |', '|---|---|', '|  |   |', '']
+  const span = scanTable(lines)[0]
+  const wrapper = span.create({ from: span.from, to: span.to, activate: () => {}, edit: () => {} }) as unknown as FakeEl
+
+  assert.equal(wrapper.all('td')[0].textContent, '\u200B')
+  assert.equal(wrapper.all('td')[1].textContent, '\u200B')
 })

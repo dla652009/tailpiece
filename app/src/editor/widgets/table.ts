@@ -1,13 +1,14 @@
 import type { Row, ScanContext, WidgetContext, WidgetRule, WidgetSpan } from '../decorate/types'
 import type { TableTarget } from './table-ops.ts'
 import { EditorView } from '@codemirror/view'
+import { paintInline, parseInline } from './inline-md.ts'
 import { createTableToolbar } from './table-ops.ts'
 
 /**
  * 表格部件：只读渲染 + 就地编辑 + 悬停操作条。只产出 WidgetSpan，不碰 Decoration。
  * 原则：识别不确定就退回源码——宁可少渲染，也绝不把文档显示错。
  *
- * 运行时依赖只有同目录的 table-ops（纯函数 + 操作条 DOM）；
+ * 运行时依赖只有同目录的 table-ops（纯函数 + 操作条 DOM）与 inline-md（行内渲染）；
  * 导入必须带 .ts 后缀，测试才能用 node 直跑。
  */
 
@@ -303,6 +304,17 @@ function alignCss(align: Align): string {
   return align ?? 'left'
 }
 
+/** 渲染态：格子显示排版后的行内 markdown，源码原文记在 data-source 上 */
+function renderCell(el: HTMLElement, source: string): void {
+  el.dataset.source = source
+  paintInline(el, parseInline(source))
+}
+
+/** 源码态：聚焦/编辑时露出 Markdown 原文（用户一开始改的就是源码） */
+function showSource(el: HTMLElement): void {
+  el.textContent = el.dataset.source ?? ''
+}
+
 /**
  * 把一份解析结果刷到 DOM 上：区间一律重算，内容只刷不在编辑中的格子。
  * 返回 false 表示结构对不上（行列变了），交给内核重建。
@@ -316,11 +328,17 @@ function paint(state: TableState, block: TableBlock): boolean {
     const el = state.cells[index]
     el.setAttribute('data-from', String(cell.from))
     el.setAttribute('data-to', String(cell.to))
-    // 正在编辑的格子：内容归用户，别动，否则光标会被打回行首
-    if (el.getAttribute('data-editing') === '1')
-      return
-    el.textContent = cell.text
     el.style.textAlign = alignCss(block.align[index % cols])
+    // 正在编辑的格子：内容归用户，只记下源码，别覆盖（否则光标会被打回行首）
+    if (el.getAttribute('data-editing') === '1') {
+      el.dataset.source = cell.text
+      return
+    }
+    // 聚焦中的格子保持源码态，别把它翻回渲染态（用户可能还没敲第一个字）
+    if (el === document.activeElement)
+      el.dataset.source = cell.text
+    else
+      renderCell(el, cell.text)
   })
   return true
 }
@@ -451,7 +469,7 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
     el.className = 'tp-cell'
     // 创建即可编辑：单击就能落光标、直接拖选，不用先"进编辑态"
     el.setAttribute('contenteditable', 'plaintext-only')
-    el.textContent = cell.text
+    renderCell(el, cell.text)
     el.setAttribute('data-from', String(cell.from))
     el.setAttribute('data-to', String(cell.to))
     // 边线与表头底色交给样式表（markdown.css 的 .tp-table-wrap 一段），这里只管内边距与对齐
@@ -581,6 +599,8 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
     if (!Number.isFinite(from) || !Number.isFinite(to))
       return
     const text = normalizeCellText(cell.textContent ?? '')
+    // 源码归源码：渲染态可能被系统改写，一切写回都以这里记下的原文为准
+    cell.dataset.source = text
     // 标"正在输入"：内核 update 刷新时靠它跳过这一格，光标才不会被抹掉
     cell.setAttribute('data-editing', '1')
     cell.classList.add('tp-cell-editing')
@@ -609,23 +629,34 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
     scheduleCaret(cell)
   })
 
-  // 焦点进格子：摆自绘光标，盯着选区变化
+  // 焦点进格子：先露源码，再摆自绘光标、盯着选区变化
   wrapper.addEventListener('focusin', (event) => {
     const cell = cellOf(event.target)
     if (!cell)
       return
     lastFocused = cell
+    showSource(cell)
     watchSelection()
     scheduleCaret(cell)
   })
 
-  // 失焦：收首尾空白、清"正在输入"标记、收起光标
+  // 点格子：在浏览器落光标之前把渲染态换成源码，落点与拖选才落在原文上。
+  // 绝不能 preventDefault——拦了就选不了字（上一轮的坑）。
+  wrapper.addEventListener('mousedown', (event) => {
+    const cell = cellOf(event.target)
+    if (!cell || cell === document.activeElement || cell.getAttribute('data-editing') === '1')
+      return
+    showSource(cell)
+  })
+
+  // 失焦：收首尾空白、清"正在输入"标记、回渲染态、收起光标
   wrapper.addEventListener('focusout', (event) => {
     const cell = cellOf(event.target)
-    if (cell && cell.getAttribute('data-editing') === '1') {
+    if (cell) {
+      const text = (cell.textContent ?? '').trim()
       cell.removeAttribute('data-editing')
       cell.classList.remove('tp-cell-editing')
-      cell.textContent = (cell.textContent ?? '').trim()
+      renderCell(cell, text)
     }
     hideCaret()
     unwatchSelection()
