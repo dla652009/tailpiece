@@ -660,6 +660,10 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
     }
     hideCaret()
     unwatchSelection()
+    // 焦点掉到 body 就没人接管插入符了（Esc 退出格子、点到表格外沿都会这样）。
+    // 交还编辑器本体，正文光标才会重新画出来。
+    if (document.activeElement === document.body)
+      EditorView.findFromDOM(wrapper)?.focus()
   })
 
   // 打字与鼠标落点都会改光标位置，各补量一次

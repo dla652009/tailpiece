@@ -247,9 +247,10 @@
 }
 
 /* 焦点落进格子后，CM 那根 .cm-cursor 还停在表格左缘闪，于是看起来像两根。
-   格子有焦点时整层藏掉，退出格子（:has 不成立）就自动恢复。 */
-.cm-editor:has(.tp-cell:focus) .cm-cursorLayer {
-  display: none;
+   只藏那一根，不藏整层：整层 display:none 太狠——:has 只要判错一次（格子里残留焦点），
+   正文光标会跟着一起消失，而打字仍然正常，看上去就是"光标不见了"。 */
+.cm-editor:has(.tp-cell:focus) .cm-cursorLayer .cm-cursor {
+  visibility: hidden;
 }
 
 /* 粗细与颜色对齐正文那根（theme.ts 里是 1.5px + --accent），
