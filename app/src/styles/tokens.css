@@ -22,20 +22,15 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur: 150ms;
   --titlebar-h: 32px;
-  --measure-zh: 34em;
+  /* 版心：48 汉字封顶，留白只由窗口决定（两侧各 4.5rem）——再宽中文行长就不好读了 */
+  --measure-zh: min(48em, calc(100vw - 9rem));
   --measure-en: 68ch;
 }
 
 /* 窄窗退化：先收页边，再让掉行号（DESIGN §8.1） */
-@media (width < 1100px) {
-  :root {
-    --measure-zh: 30em;
-  }
-}
-
 @media (width < 640px) {
   :root {
-    --measure-zh: calc(100vw - 4rem);
+    --measure-zh: calc(100vw - 3rem);
   }
 }
 
