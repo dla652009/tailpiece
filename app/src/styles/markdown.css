@@ -14,6 +14,24 @@
   margin-left: -0.1em;
 }
 
+/* 引用嵌套：每层多缩进 0.9em，让 >> / >>> 看起来是往里收的 */
+.md-quote-2 {
+  padding-left: 1.8em;
+}
+
+.md-quote-3 {
+  padding-left: 2.7em;
+}
+
+.md-quote-4 {
+  padding-left: 3.6em;
+}
+
+/* 空引用行（只有 >，或 > > 全空）标记被收起后没有内容撑行高，用 min-height 兜住 */
+.cm-line:has(.md-quote) {
+  min-height: 1.75em;
+}
+
 /* 列表：层级缩进。级别由规则给出的 md-li-{1..4} / md-oli-{1..4} 决定，
    每级 1.4em；符号本身不隐藏（结构的锚点），只压暗。 */
 .md-li-2,

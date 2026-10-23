@@ -153,6 +153,8 @@ function isHr(text: string): boolean {
 interface QuoteMatch {
   from: number
   to: number
+  /** 嵌套层数：`>` 的个数，用来决定缩进 */
+  level: number
 }
 
 /** 引用前缀：行首 ≤3 空格 + 若干 `>`（`>` 后各吞一个空格） */
@@ -161,12 +163,14 @@ function matchQuote(text: string): QuoteMatch | null {
   if (indent > MAX_BLOCK_INDENT || text[at] !== '>')
     return null
   let i = at
+  let level = 0
   while (i < text.length && text[i] === '>') {
+    level++
     i++
     if (text[i] === ' ' || text[i] === '\t')
       i++
   }
-  return { from: at, to: i }
+  return { from: at, to: i, level }
 }
 
 interface ListMatch {
@@ -267,10 +271,10 @@ const quoteRule: SpanRule = {
       const quote = matchQuote(row.text)
       if (!quote)
         return
-      spans.push(styleLine(row, blockClass.quote))
-      // 空引用行（只有 >）不藏，免得行高塌成 0
-      if (quote.to < row.text.length)
-        spans.push(hideMark(row, quote.from, quote.to))
+      const level = Math.min(quote.level, 4)
+      spans.push(styleLine(row, `${blockClass.quote} md-quote-${level}`))
+      // 标记一律收起；空引用行的行高由 markdown.css 的 min-height 撑住
+      spans.push(hideMark(row, quote.from, quote.to))
     })
     return spans
   },
