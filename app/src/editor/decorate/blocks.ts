@@ -1,7 +1,8 @@
 import type { EditorState, Extension, Range } from '@codemirror/state'
 import type { DecorationSet, EditorView } from '@codemirror/view'
+import type { ViewMode } from '../../shared/contracts'
 import type { Row, ScanContext, WidgetRule, WidgetSpan } from './types'
-import { StateField } from '@codemirror/state'
+import { StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView as EditorViewApi, WidgetType } from '@codemirror/view'
 
 /**
@@ -44,16 +45,24 @@ export interface BlockValue {
   entries: readonly BlockEntry[]
   /** 正在被编辑的块（该块露出源码），null 表示全部渲染 */
   active: number | null
+  /** 呈现方式；source 下整层不产出装饰，rendered 下永远不露出源码 */
+  mode: ViewMode
 }
+
+/** 与内核的 setViewModeEffect 同步派发；块级层自己持有模式，才能区分「点进去」与「不该露」 */
+export const setBlockModeEffect = StateEffect.define<ViewMode>()
 
 const DEFAULT_MAX_LINES = 6000
 
 class BlockWidget extends WidgetType {
   private readonly span: WidgetSpan
+  /** 只有 follow 模式允许点进块内看源码；rendered 下点击什么都不做，免得光标落进看不见的区间 */
+  private readonly interactive: boolean
 
-  constructor(span: WidgetSpan) {
+  constructor(span: WidgetSpan, interactive: boolean) {
     super()
     this.span = span
+    this.interactive = interactive
   }
 
   override get estimatedHeight(): number {
@@ -61,7 +70,7 @@ class BlockWidget extends WidgetType {
   }
 
   override eq(other: BlockWidget): boolean {
-    return other.span.from === this.span.from && other.span.to === this.span.to
+    return other.span.from === this.span.from && other.span.to === this.span.to && other.interactive === this.interactive
   }
 
   override toDOM(view: EditorView): HTMLElement {
@@ -69,6 +78,8 @@ class BlockWidget extends WidgetType {
       from: this.span.from,
       to: this.span.to,
       activate: (pos) => {
+        if (!this.interactive)
+          return
         const target = Math.min(typeof pos === 'number' ? pos : this.span.from, view.state.doc.length)
         view.dispatch({ selection: { anchor: target }, scrollIntoView: true })
         view.focus()
@@ -127,12 +138,21 @@ function activeOf(entries: readonly BlockEntry[], head: number): number | null {
   return null
 }
 
-function build(entries: readonly BlockEntry[], active: number | null): Pick<BlockValue, 'decorations' | 'atomic'> {
+/** 该模式下的有效 active：只有 follow 才允许「点进去露源码」 */
+function effectiveActive(entries: readonly BlockEntry[], head: number, mode: ViewMode): number | null {
+  return mode === 'follow' ? activeOf(entries, head) : null
+}
+
+function build(entries: readonly BlockEntry[], active: number | null, mode: ViewMode): Pick<BlockValue, 'decorations' | 'atomic'> {
+  if (mode === 'source') {
+    const empty = Decoration.none
+    return { decorations: empty, atomic: empty }
+  }
   const replacements: Range<Decoration>[] = []
   for (const entry of entries) {
     if (entry.from === active)
       continue
-    const decoration = Decoration.replace({ widget: new BlockWidget(entry.span), block: true })
+    const decoration = Decoration.replace({ widget: new BlockWidget(entry.span, mode === 'follow'), block: true })
     replacements.push(decoration.range(entry.from, entry.to))
   }
   const set = Decoration.set(replacements, true)
@@ -146,21 +166,25 @@ export function createBlockLayer(options: BlockLayerOptions): BlockLayer {
   const field = StateField.define<BlockValue>({
     create(state) {
       const entries = scanBlocks(state, rules, maxLines)
-      return { ...build(entries, null), entries, active: null }
+      const mode: ViewMode = 'follow'
+      return { ...build(entries, null, mode), entries, active: null, mode }
     },
     update(value, tr) {
       const head = tr.state.selection.main.head
-      if (tr.docChanged) {
+      const modeEffect = tr.effects.find(effect => effect.is(setBlockModeEffect))
+      const mode = modeEffect ? modeEffect.value : value.mode
+
+      if (modeEffect || tr.docChanged) {
         const entries = scanBlocks(tr.state, rules, maxLines)
-        const active = activeOf(entries, head)
-        return { ...build(entries, active), entries, active }
+        const active = effectiveActive(entries, head, mode)
+        return { ...build(entries, active, mode), entries, active, mode }
       }
-      if (!tr.selection)
-        return value
+      if (!tr.selection || mode !== 'follow')
+        return mode === value.mode ? value : { ...value, ...build(value.entries, null, mode), active: null, mode }
       const active = activeOf(value.entries, head)
       if (active === value.active)
         return value
-      return { ...build(value.entries, active), entries: value.entries, active }
+      return { ...build(value.entries, active, mode), entries: value.entries, active, mode }
     },
     provide: self => EditorViewApi.decorations.from(self, value => value.decorations),
   })

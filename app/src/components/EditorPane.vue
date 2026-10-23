@@ -7,7 +7,7 @@ import { convertFileSrc } from '@tauri-apps/api/core'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { setFocusMode } from '../editor/blocks'
 import { createDecoratorExtension, refreshDecorationsEffect, setViewModeEffect } from '../editor/decorate'
-import { createBlockLayer } from '../editor/decorate/blocks'
+import { createBlockLayer, setBlockModeEffect } from '../editor/decorate/blocks'
 import { inlineSpanRules } from '../editor/decorate/inline'
 import { closeFindCommand, findStatus, openFindCommand, setFindActive, syncFindStatus } from '../editor/find'
 import { collectHeadings } from '../editor/headings'
@@ -124,6 +124,7 @@ function syncContent(next: string) {
       setFindActive.of(findStatus.active),
       // 换文件后 state 重建，把当前呈现模式补回去，否则会掉回 follow
       setViewModeEffect.of(viewMode.value),
+      setBlockModeEffect.of(viewMode.value),
     ],
   })
   if (findStatus.active)
@@ -145,6 +146,7 @@ onMounted(() => {
     effects: [
       setFocusMode.of(!!props.focus),
       setViewModeEffect.of(viewMode.value),
+      setBlockModeEffect.of(viewMode.value),
     ],
   })
   view.value.focus()
@@ -174,7 +176,7 @@ watch(
 /** 切呈现模式：只重算装饰，不动文档、不重建 state */
 function applyViewMode(mode: ViewMode) {
   viewMode.value = mode
-  view.value?.dispatch({ effects: setViewModeEffect.of(mode) })
+  view.value?.dispatch({ effects: [setViewModeEffect.of(mode), setBlockModeEffect.of(mode)] })
 }
 
 watch(

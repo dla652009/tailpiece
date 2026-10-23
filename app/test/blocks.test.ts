@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 // eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
 import { EditorState } from '@codemirror/state'
-import { createBlockLayer } from '../src/editor/decorate/blocks.ts'
+import { createBlockLayer, setBlockModeEffect } from '../src/editor/decorate/blocks.ts'
 import { tableWidgetRules } from '../src/editor/widgets/table.ts'
 
 const TABLE = [
@@ -65,4 +65,30 @@ test('超过行数闸门时不做块级渲染', () => {
   const layer = createBlockLayer({ rules: tableWidgetRules, maxLines: 3 })
   const state = EditorState.create({ doc: TABLE, extensions: layer.extension })
   assert.equal(state.field(layer.field).entries.length, 0)
+})
+
+test('rendered 模式下光标进表格也不露源码', () => {
+  const layer = createBlockLayer({ rules: tableWidgetRules })
+  const base = EditorState.create({ doc: TABLE, extensions: layer.extension })
+  const rendered = base.update({ effects: setBlockModeEffect.of('rendered') }).state
+  const inside = base.doc.toString().indexOf('| a | 甲 |')
+  const clicked = rendered.update({ selection: { anchor: inside } }).state
+  assert.equal(clicked.field(layer.field).active, null)
+  assert.equal(replaced(clicked, layer.field).length, 1)
+})
+
+test('source 模式下块级层一条装饰都不产出', () => {
+  const layer = createBlockLayer({ rules: tableWidgetRules })
+  const base = EditorState.create({ doc: TABLE, extensions: layer.extension })
+  const source = base.update({ effects: setBlockModeEffect.of('source') }).state
+  assert.equal(source.field(layer.field).entries.length, 1)
+  assert.deepEqual(replaced(source, layer.field), [])
+})
+
+test('从 source 切回 follow 时，表格在当前可见范围内就重新渲染', () => {
+  const layer = createBlockLayer({ rules: tableWidgetRules })
+  const base = EditorState.create({ doc: TABLE, extensions: layer.extension })
+  const source = base.update({ effects: setBlockModeEffect.of('source') }).state
+  const follow = source.update({ effects: setBlockModeEffect.of('follow') }).state
+  assert.equal(replaced(follow, layer.field).length, 1)
 })
