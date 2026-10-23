@@ -154,22 +154,30 @@ onMounted(() => {
   window.setTimeout(probeCaret, 900)
 })
 
-/* 临时诊断（定位完就删）：光标看不见时把实测原因冒到错误条，省得让用户开 DevTools。 */
+/* 临时诊断（定位完就删）：无条件把光标的实测状态冒到错误条，省得让用户开 DevTools。 */
 function probeCaret() {
-  if (!view.value?.hasFocus)
+  const v = view.value
+  if (!v)
     return
-  const el = view.value.dom.querySelector<HTMLElement>('.cm-cursor')
-  if (!el) {
-    props.notify?.('光标诊断：DOM 里没有 .cm-cursor')
-    return
-  }
-  const cs = getComputedStyle(el)
-  const rect = el.getBoundingClientRect()
-  if (cs.display === 'none' || cs.visibility === 'hidden' || rect.height < 2 || rect.width < 0.5) {
-    props.notify?.(
-      `光标诊断：display=${cs.display} visibility=${cs.visibility} 尺寸=${rect.width.toFixed(1)}×${rect.height.toFixed(1)} 左边框=${cs.borderLeftWidth}/${cs.borderLeftStyle}/${cs.borderLeftColor} 透明度=${cs.opacity}`,
-    )
-  }
+  const all = v.dom.querySelectorAll<HTMLElement>('.cm-cursor')
+  const el = all[all.length - 1]
+  const layer = v.dom.querySelector<HTMLElement>('.cm-cursorLayer')
+  const cs = el ? getComputedStyle(el) : null
+  const ls = layer ? getComputedStyle(layer) : null
+  const rect = el?.getBoundingClientRect()
+  const lrect = layer?.getBoundingClientRect()
+  const parts = [
+    `focus=${v.hasFocus}`,
+    `active=${document.activeElement?.className || document.activeElement?.tagName || '-'}`,
+    `光标数=${all.length}`,
+    el && cs && rect
+      ? `光标[display=${cs.display} vis=${cs.visibility} op=${cs.opacity} ${rect.width.toFixed(1)}×${rect.height.toFixed(1)}@${rect.left.toFixed(0)},${rect.top.toFixed(0)} 边框=${cs.borderLeftWidth}/${cs.borderLeftStyle}/${cs.borderLeftColor} 动=${cs.animationName}]`
+      : '光标=无',
+    layer && ls && lrect
+      ? `层[display=${ls.display} vis=${ls.visibility} op=${ls.opacity} ${lrect.width.toFixed(0)}×${lrect.height.toFixed(0)}@${lrect.left.toFixed(0)},${lrect.top.toFixed(0)} 动=${ls.animationName} z=${ls.zIndex}]`
+      : '层=无',
+  ]
+  props.notify?.(`光标诊断：${parts.join(' ')}`)
 }
 
 watch(
