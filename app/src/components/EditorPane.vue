@@ -3,21 +3,29 @@ import type { Extension } from '@codemirror/state'
 import type { EditorApi, HeadingInfo, ViewMode } from '../shared/contracts'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { convertFileSrc } from '@tauri-apps/api/core'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { setFocusMode } from '../editor/blocks'
-import { createDecoratorExtension, setViewModeEffect } from '../editor/decorate'
+import { createDecoratorExtension, refreshDecorationsEffect, setViewModeEffect } from '../editor/decorate'
 import { inlineSpanRules } from '../editor/decorate/inline'
 import { closeFindCommand, findStatus, openFindCommand, setFindActive, syncFindStatus } from '../editor/find'
 import { collectHeadings } from '../editor/headings'
 import { blockSpanRules } from '../editor/rules/block'
 import { createEditorExtensions } from '../editor/setup'
-import { imageWidgetRules } from '../editor/widgets/image'
+import { imageWidgetRules, setImageSrcResolver } from '../editor/widgets/image'
 import { tableWidgetRules } from '../editor/widgets/table'
+import { isTauri } from '../lib/ipc'
 import { createImagePasteExtension } from '../lib/paste'
 import FindBar from './FindBar.vue'
 import MarginMarks from './MarginMarks.vue'
 
-const props = defineProps<{ doc: string, focus?: boolean, path?: string | null, viewMode?: ViewMode }>()
+const props = defineProps<{
+  doc: string
+  focus?: boolean
+  path?: string | null
+  viewMode?: ViewMode
+  notify?: (message: string) => void
+}>()
 const emit = defineEmits<{
   change: [value: string]
   ready: []
@@ -47,6 +55,21 @@ function emitHeadings() {
   }, 120)
 }
 
+/**
+ * markdown 里存的是 `assets/xxx.png` 这样的相对路径，WebView 会按页面 origin 去取，
+ * 必然 404。真机上换成 tpimg:// 协议读本地文件；浏览器预览保持原样（本来就取不到）。
+ */
+function resolveImageSrc(url: string): string {
+  if (!isTauri() || !props.path)
+    return url
+  // 带 scheme、协议相对、或已经是绝对路径的，一律不碰
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('//') || url.startsWith('/'))
+    return url
+  const base = props.path.replace(/\\/g, '/').replace(/\/[^/]*$/, '')
+  const rel = decodeURIComponent(url.split(/[?#]/)[0])
+  return convertFileSrc(`${base}/${rel}`, 'tpimg')
+}
+
 function buildExtensions(): Extension[] {
   return [
     ...createEditorExtensions(),
@@ -57,7 +80,7 @@ function buildExtensions(): Extension[] {
       widgets: [...imageWidgetRules, ...tableWidgetRules],
     }),
     // 粘贴图片：落盘到文档同级 assets/ 再插入相对路径；未保存的文档直接放弃
-    createImagePasteExtension({ docPath: () => props.path ?? null }),
+    createImagePasteExtension({ docPath: () => props.path ?? null, notify: props.notify }),
     EditorView.updateListener.of((update) => {
       if (applying)
         return
@@ -104,6 +127,8 @@ function syncContent(next: string) {
 onMounted(() => {
   if (!host.value)
     return
+  // 图片地址要在第一次渲染前就装好，否则首屏几张图会按相对路径去取
+  setImageSrcResolver(resolveImageSrc)
   extensions = buildExtensions()
   view.value = new EditorView({
     parent: host.value,
@@ -124,6 +149,12 @@ onMounted(() => {
 watch(
   () => props.doc,
   next => syncContent(next),
+)
+
+// 换文件（含另存为）后图片基址变了，内容可能没变，也要按新基址重画一次
+watch(
+  () => props.path,
+  () => view.value?.dispatch({ effects: refreshDecorationsEffect.of(null) }),
 )
 
 watch(
@@ -149,6 +180,7 @@ watch(
 
 onBeforeUnmount(() => {
   window.clearTimeout(headingTimer)
+  setImageSrcResolver(null)
   view.value?.destroy()
   view.value = null
 })

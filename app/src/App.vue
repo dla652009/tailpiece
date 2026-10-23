@@ -374,6 +374,7 @@ watch([path, dark, focus, recent, viewMode], persist, { deep: true })
         :focus="focus"
         :path="path"
         :view-mode="viewMode"
+        :notify="(msg) => (error = msg)"
         @change="(v) => (doc = v)"
         @headings="(list) => (headings = list)"
       />

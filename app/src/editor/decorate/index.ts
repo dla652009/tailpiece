@@ -34,6 +34,12 @@ import { decoratorTheme } from './style'
  */
 export const setViewModeEffect = StateEffect.define<ViewMode>()
 
+/**
+ * 内容没变、但装饰必须重画（例如图片基址跟着文档路径换了）。
+ * 与 setViewModeEffect 一样只改插件状态，不重建 EditorState。
+ */
+export const refreshDecorationsEffect = StateEffect.define<null>()
+
 export interface DecoratorMetrics {
   /** 规则全量扫描次数（换行 / 换视口 / 换文档） */
   builds: number
@@ -235,8 +241,13 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
 
     update(update: ViewUpdate): void {
       let modeChanged = false
+      let refresh = false
       for (const tr of update.transactions) {
         for (const effect of tr.effects) {
+          if (effect.is(refreshDecorationsEffect)) {
+            refresh = true
+            continue
+          }
           if (!effect.is(setViewModeEffect) || effect.value === this.mode)
             continue
           this.mode = effect.value
@@ -244,7 +255,7 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
         }
       }
       // 换模式立刻按当前可见行重算：source 走空集短路，其余走正常扫描
-      if (modeChanged || update.docChanged || update.viewportChanged || !this.snapshot)
+      if (refresh || modeChanged || update.docChanged || update.viewportChanged || !this.snapshot)
         this.rebuild(update.view)
       else if (update.selectionSet && this.mode === 'follow')
         // rendered 下光标不影响任何装饰，source 下 snapshot 为空，都不必重排

@@ -170,6 +170,84 @@ fn save_asset(dir: String, file_name: String, bytes: Vec<u8>) -> Result<String, 
     Ok(target.to_string_lossy().to_string())
 }
 
+/// 自定义协议名。markdown 里存的是相对路径，WebView 按页面 origin 取不到磁盘文件，
+/// 于是渲染前换成 `tpimg://` 地址，由这里读盘吐字节。
+/// 只放行图片后缀，capabilities 里依旧零 fs 权限。
+const IMAGE_SCHEME: &str = "tpimg";
+
+fn hex_val(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// 只解 %XX，不碰 '+'（路径里加号是加号，不是空格）
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(high), Some(low)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push(high * 16 + low);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn image_mime(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        _ => return None,
+    })
+}
+
+fn image_response(
+    status: u16,
+    body: Vec<u8>,
+    mime: &'static str,
+) -> tauri::http::Response<std::borrow::Cow<'static, [u8]>> {
+    tauri::http::Response::builder()
+        .status(status)
+        .header("Content-Type", mime)
+        .header("Access-Control-Allow-Origin", "*")
+        .header("Cache-Control", "no-cache")
+        .body(std::borrow::Cow::Owned(body))
+        .unwrap_or_else(|_| tauri::http::Response::new(std::borrow::Cow::Owned(Vec::new())))
+}
+
+fn serve_image(uri: &tauri::http::Uri) -> tauri::http::Response<std::borrow::Cow<'static, [u8]>> {
+    // Windows 上地址形如 http://tpimg.localhost/E%3A%2F...%2Fx.png
+    let decoded = percent_decode(uri.path().trim_start_matches('/'));
+    let path = PathBuf::from(decoded.trim_start_matches('/'));
+    if !path.is_absolute() {
+        return image_response(403, Vec::new(), "text/plain");
+    }
+    let mime = match image_mime(&path) {
+        Some(mime) => mime,
+        None => return image_response(403, Vec::new(), "text/plain"),
+    };
+    match fs::read(&path) {
+        Ok(bytes) => image_response(200, bytes, mime),
+        Err(_) => image_response(404, Vec::new(), "text/plain"),
+    }
+}
+
 #[tauri::command]
 fn watch_workspace(_dir: String) -> Result<(), String> {
     // M1 接 notify：只用于外部改动提示，不做自动合并
@@ -445,6 +523,8 @@ fn apply_window_state(window: &dyn WindowOps, saved: &WindowState) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // 本地图片：markdown 里的相对路径在渲染前换成 tpimg:// 地址，这里读盘回字节
+        .register_uri_scheme_protocol(IMAGE_SCHEME, |_app, request| serve_image(request.uri()))
         .manage(WindowMemory::default())
         .setup(|app| {
             // 启动还原窗口大小/位置/最大化。几何记在 prefs.window 里，由 Rust 自己维护，
@@ -503,6 +583,23 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percent_decode_只解转义不碰加号() {
+        assert_eq!(percent_decode("E%3A%2Fa%20b.png"), "E:/a b.png");
+        assert_eq!(percent_decode("a+b.png"), "a+b.png");
+        // 半截转义原样留着，不吞字符
+        assert_eq!(percent_decode("x%2"), "x%2");
+    }
+
+    #[test]
+    fn image_mime_只认图片后缀() {
+        assert_eq!(image_mime(Path::new("a/b/c.png")), Some("image/png"));
+        assert_eq!(image_mime(Path::new("c.JPG")), Some("image/jpeg"));
+        assert_eq!(image_mime(Path::new("c.svg")), Some("image/svg+xml"));
+        assert_eq!(image_mime(Path::new("c.md")), None);
+        assert_eq!(image_mime(Path::new("noext")), None);
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("tailpiece-test-{tag}"));

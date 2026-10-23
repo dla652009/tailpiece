@@ -108,6 +108,18 @@ export function ownLineSnippet(doc: string, pos: number, snippet: string): strin
   return `${head ? '\n' : ''}${snippet}${tail ? '\n' : ''}`
 }
 
+/**
+ * 图片地址解析器：markdown 里存的是相对路径，WebView 却按页面 origin 去取，
+ * 所以真机上要换成 `tpimg://` 协议地址。由壳层注入，widget 自己不认识 Tauri。
+ */
+export type ImageSrcResolver = (url: string) => string
+
+let resolveSrc: ImageSrcResolver = url => url
+
+export function setImageSrcResolver(fn: ImageSrcResolver | null): void {
+  resolveSrc = fn ?? (url => url)
+}
+
 function createImage(ref: ImageRef, ctx: WidgetContext): HTMLElement {
   const wrapper = document.createElement('div')
   wrapper.style.cssText = 'display:block; margin:0.6em 0; max-width:100%;'
@@ -120,7 +132,7 @@ function createImage(ref: ImageRef, ctx: WidgetContext): HTMLElement {
   })
 
   const img = document.createElement('img')
-  img.src = ref.url
+  img.src = resolveSrc(ref.url)
   img.alt = ref.alt
   img.draggable = false
   img.loading = 'lazy'
