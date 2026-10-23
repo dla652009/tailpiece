@@ -1,4 +1,3 @@
-export { focusDecorations, focusMode, setFocusMode } from './blocks'
 export {
   closeFindCommand,
   escapeFind,

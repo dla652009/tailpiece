@@ -3,7 +3,6 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { markdown } from '@codemirror/lang-markdown'
 import { bracketMatching, syntaxHighlighting } from '@codemirror/language'
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightSpecialChars, keymap, rectangularSelection } from '@codemirror/view'
-import { focusDecorations, focusMode } from './blocks'
 import { escapeFind, findExtension, openFindCommand, stepNext, stepPrevious } from './find'
 import { headingFolding, toggleFoldAtCursor, unfoldAll } from './fold'
 import { marginNumbers } from './gutter'
@@ -25,8 +24,6 @@ export function createEditorExtensions(): Extension[] {
     syntaxHighlighting(markdownHighlight),
     markdownTheme,
     headingFolding(),
-    focusMode,
-    focusDecorations,
     marginNumbers,
     findExtension,
     keymap.of([

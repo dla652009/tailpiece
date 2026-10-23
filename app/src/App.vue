@@ -22,7 +22,6 @@ const doc = ref('')
 const path = ref<string | null>(null)
 const saved = ref('')
 const opened = ref(false)
-const focus = ref(false)
 const dark = ref(false)
 /** 正文呈现方式：跟随光标 / 全部渲染 / 源码视图 */
 const viewMode = ref<ViewMode>('follow')
@@ -290,11 +289,6 @@ function toggleDark(point?: { x: number, y: number }) {
     })
 }
 
-function toggleFocus() {
-  focus.value = !focus.value
-  editor.value?.setFocusMode(focus.value)
-}
-
 function setViewMode(mode: ViewMode) {
   viewMode.value = mode
 }
@@ -326,7 +320,6 @@ function runCommand(id: string) {
     case 'file.open': return void open()
     case 'file.save': return void save()
     case 'file.saveAs': return void saveAs()
-    case 'view.focus': return toggleFocus()
     case 'view.theme': return toggleDark()
     case 'view.mode.cycle': return cycleViewMode()
     case 'view.mode.follow': return setViewMode('follow')
@@ -437,7 +430,6 @@ function persist() {
   savePrefs({
     lastFile: path.value,
     dark: dark.value,
-    focus: focus.value,
     recent: recent.value,
     viewMode: viewMode.value,
     lang: lang.value,
@@ -555,7 +547,6 @@ onMounted(async () => {
   try {
     const prefs = await loadPrefs()
     dark.value = prefs.dark ?? false
-    focus.value = prefs.focus ?? false
     viewMode.value = prefs.viewMode ?? 'follow'
     recent.value = prefs.recent ?? []
     setLang(prefs.lang ?? detectLang())
@@ -584,7 +575,7 @@ onBeforeUnmount(() => {
   void autosaver?.flush()
 })
 
-watch([path, dark, focus, recent, viewMode], persist, { deep: true })
+watch([path, dark, recent, viewMode], persist, { deep: true })
 
 // 设置一变：CSS 变量立刻生效，待落盘的写完再换节流器，最后存 prefs
 watch(settings, async (value) => {
@@ -600,10 +591,8 @@ watch(settings, async (value) => {
     <TitleBar
       :name="name"
       :dirty="dirty"
-      :focus="focus"
       :dark="dark"
       :view-mode="viewMode"
-      @toggle-focus="toggleFocus"
       @toggle-dark="toggleDark"
       @cycle-view-mode="cycleViewMode"
       @open-file="open"
@@ -622,7 +611,6 @@ watch(settings, async (value) => {
         v-if="opened"
         ref="editor"
         :doc="doc"
-        :focus="focus"
         :path="path"
         :view-mode="viewMode"
         :notify="(msg) => (error = msg)"

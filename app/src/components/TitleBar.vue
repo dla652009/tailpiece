@@ -8,13 +8,11 @@ import { isTauri } from '../lib/ipc'
 const props = defineProps<{
   name: string
   dirty: boolean
-  focus: boolean
   dark: boolean
   viewMode: ViewMode
 }>()
 
 const emit = defineEmits<{
-  toggleFocus: []
   toggleDark: [point: { x: number, y: number }]
   openFile: []
   openRecent: []
@@ -67,9 +65,6 @@ const tauri = isTauri()
       </Button>
       <Button variant="ghost" class="act" :title="t('titlebar.recent.title')" @click="emit('openRecent')">
         {{ t('titlebar.recent') }}
-      </Button>
-      <Button variant="ghost" class="act" :aria-pressed="focus" :title="t('titlebar.focus.title')" @click="emit('toggleFocus')">
-        {{ focus ? t('titlebar.focus.exit') : t('titlebar.focus') }}
       </Button>
       <Button variant="ghost" class="act" :aria-pressed="dark" :title="t('titlebar.dark.title')" @click="toggleTheme">
         {{ dark ? t('titlebar.dark.off') : t('titlebar.dark') }}

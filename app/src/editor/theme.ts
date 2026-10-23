@@ -95,12 +95,6 @@ export const markdownTheme = EditorView.theme({
     fontSize: '0.85em',
   },
 
-  /* 专注模式：非当前块压暗，不隐藏 */
-  '.cm-block-faded': {
-    opacity: '0.33',
-    transition: 'opacity var(--dur) var(--ease)',
-  },
-
   /* 查找命中：底纹是 wash，当前命中用 accent 压实 */
   '.cm-find-match': { backgroundColor: 'var(--wash)', borderRadius: '2px' },
   '.cm-find-current': { backgroundColor: 'var(--accent)', color: 'var(--paper)', borderRadius: '2px' },

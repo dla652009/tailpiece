@@ -7,7 +7,7 @@ import { SETTING_DEFAULTS } from '../src/shared/contracts.ts'
 
 /** 只带需要的字段造一个 Prefs，其余置空 */
 function prefs(part: Partial<Prefs>): Prefs {
-  return { lastFile: null, dark: false, focus: false, recent: [], ...part }
+  return { lastFile: null, dark: false, recent: [], ...part }
 }
 
 /** 只需要 style.setProperty 与 dataset 的假根元素 */

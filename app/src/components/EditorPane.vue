@@ -5,7 +5,6 @@ import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { setFocusMode } from '../editor/blocks'
 import { createDecoratorExtension, refreshDecorationsEffect, setViewModeEffect } from '../editor/decorate'
 import { createBlockLayer, setBlockModeEffect } from '../editor/decorate/blocks'
 import { inlineSpanRules } from '../editor/decorate/inline'
@@ -24,7 +23,6 @@ import MarginMarks from './MarginMarks.vue'
 
 const props = defineProps<{
   doc: string
-  focus?: boolean
   path?: string | null
   viewMode?: ViewMode
   notify?: (message: string) => void
@@ -122,7 +120,6 @@ function syncContent(next: string) {
   // state 重建会把两个状态字段打回默认值，按当前界面的开关补回来
   instance.dispatch({
     effects: [
-      setFocusMode.of(!!props.focus),
       setFindActive.of(findStatus.active),
       // 换文件后 state 重建，把当前呈现模式补回去，否则会掉回 follow
       setViewModeEffect.of(viewMode.value),
@@ -146,7 +143,6 @@ onMounted(() => {
   })
   view.value.dispatch({
     effects: [
-      setFocusMode.of(!!props.focus),
       setViewModeEffect.of(viewMode.value),
       setBlockModeEffect.of(viewMode.value),
     ],
@@ -166,13 +162,6 @@ watch(
 watch(
   () => props.path,
   () => view.value?.dispatch({ effects: refreshDecorationsEffect.of(null) }),
-)
-
-watch(
-  () => props.focus,
-  (on) => {
-    view.value?.dispatch({ effects: setFocusMode.of(!!on) })
-  },
 )
 
 /** 切呈现模式：只重算装饰，不动文档、不重建 state */
@@ -226,9 +215,6 @@ const api: EditorApi = {
   focus: () => view.value?.focus(),
   openFind,
   closeFind,
-  setFocusMode: (on) => {
-    view.value?.dispatch({ effects: setFocusMode.of(on) })
-  },
   setViewMode: applyViewMode,
   gotoPos,
   setContent: (text) => {

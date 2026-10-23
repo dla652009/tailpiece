@@ -49,7 +49,6 @@ export const COMMANDS: CommandDef[] = [
   def('file.print', key(MOD, SHIFT, 'P'), ['print', 'pdf', '打印', '存为 pdf', '打印预览']),
 
   // 视图
-  def('view.focus', key(MOD, SHIFT, 'F'), ['focus', 'zen', '沉浸', '退出专注']),
   def('view.theme', undefined, ['theme', 'dark', '深色', '暗色', '纸色', '切换主题']),
 
   // 正文呈现方式（顺序与 VIEW_MODES 一致：follow → rendered → source）

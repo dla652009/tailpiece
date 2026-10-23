@@ -44,7 +44,6 @@ export interface EditorApi {
   openFind: () => void
   closeFind: () => void
   /** 专注模式：非当前块压暗，不隐藏 */
-  setFocusMode: (on: boolean) => void
   /** 正文呈现方式，只重算装饰，不改内容、不重置撤销栈 */
   setViewMode: (mode: ViewMode) => void
   /** 把光标移到文档绝对位置并滚到可见 */
@@ -107,7 +106,6 @@ export const SETTING_DEFAULTS = {
 export interface Prefs {
   lastFile: string | null
   dark: boolean
-  focus: boolean
   recent: RecentFile[]
   window?: WindowState
   /** 查找条上次是否开了正则 */

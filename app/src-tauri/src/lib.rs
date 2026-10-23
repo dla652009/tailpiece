@@ -52,7 +52,6 @@ pub struct WindowState {
 pub struct Prefs {
     pub last_file: Option<String>,
     pub dark: bool,
-    pub focus: bool,
     pub recent: Vec<RecentFile>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<WindowState>,
@@ -85,7 +84,6 @@ struct PrefsPatch {
     #[serde(default, deserialize_with = "some_option")]
     last_file: Option<Option<String>>,
     dark: Option<bool>,
-    focus: Option<bool>,
     recent: Option<Vec<RecentFile>>,
     #[serde(default, deserialize_with = "some_option")]
     window: Option<Option<WindowState>>,
@@ -116,9 +114,6 @@ impl PrefsPatch {
         }
         if let Some(dark) = self.dark {
             base.dark = dark;
-        }
-        if let Some(focus) = self.focus {
-            base.focus = focus;
         }
         if let Some(recent) = self.recent {
             base.recent = recent;
@@ -693,7 +688,6 @@ mod tests {
         Prefs {
             last_file: Some("C:/a.md".into()),
             dark: false,
-            focus: false,
             recent: vec![RecentFile {
                 path: "C:/a.md".into(),
                 name: "a.md".into(),
@@ -759,7 +753,6 @@ mod tests {
         let prefs = parse_prefs(old).unwrap();
         assert_eq!(prefs.last_file.as_deref(), Some("C:/a.md"));
         assert!(prefs.dark);
-        assert!(!prefs.focus);
         assert!(prefs.recent.is_empty());
         assert!(prefs.window.is_none());
         assert!(!prefs.find_regex);
