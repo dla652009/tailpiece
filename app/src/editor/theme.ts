@@ -18,7 +18,7 @@ export const markdownTheme = EditorView.theme({
     fontFamily: 'var(--font-serif)',
     lineHeight: '1.75',
   },
-  /* 版心：34em 居中，页边自然长在两侧 */
+  /* 版心：宽度由 --measure-zh 决定（设置面板可调），居中，页边自然长在两侧 */
   '.cm-content': {
     maxWidth: 'var(--measure-zh)',
     margin: '0 auto',
@@ -27,6 +27,16 @@ export const markdownTheme = EditorView.theme({
   },
   '.cm-line': { padding: '0', position: 'relative' },
   '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '1.5px' },
+  /* 光标不硬闪：关掉 base 主题那条 steps(1) 的整层闪烁（CM 会把 animation-name 写成行内样式
+     来重启动画，所以这里必须 !important），改成每根光标自己竖向收缩/展开，形似 VSCode 的 expand */
+  '&.cm-focused > .cm-scroller > .cm-cursorLayer': { animationName: 'none !important' },
+  '&.cm-focused > .cm-scroller > .cm-cursorLayer .cm-cursor': {
+    animation: 'tp-caret-expand 0.56s ease-in-out infinite alternate',
+  },
+  '@keyframes tp-caret-expand': {
+    '0%, 20%': { transform: 'scaleY(1)' },
+    '80%, 100%': { transform: 'scaleY(0)' },
+  },
   /* 选中：CM 的 base 主题把底色写死在
      `&light.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground`（淡紫 #d7d4f0），
      选择器太长压不住，只能 !important。选中只换底色，正文颜色一律不动。 */

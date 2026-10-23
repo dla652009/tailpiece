@@ -107,3 +107,10 @@ button:focus-visible,
   background: var(--scroll-thumb-hover);
   background-clip: padding-box;
 }
+
+/* 光标是「展开 / 收起」而不是硬闪；系统要求减少动效时退回常亮 */
+@media (prefers-reduced-motion: reduce) {
+  .cm-cursor {
+    animation: none !important;
+  }
+}
