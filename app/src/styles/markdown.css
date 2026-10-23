@@ -155,3 +155,16 @@
   display: none;
 }
 
+
+/* 渲染态表格：悬停才浮出操作条。它不是常驻工具条，鼠标离开就该消失。 */
+.tp-table-wrap:hover .tp-table-bar,
+.tp-table-bar:focus-within {
+  opacity: 1;
+}
+
+/* 正在编辑的格子：垫一层纸色底纹，不描边——描边会挤动行高，整张表会跳 */
+.tp-cell-editing {
+  background: var(--wash);
+  outline: none;
+  cursor: text;
+}

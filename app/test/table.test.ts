@@ -20,14 +20,50 @@ function scanTable(lines: string[]) {
   return tableWidgetRules[0].scan({ rows: rows(lines) })
 }
 
+/** 行拼成文档：验证单元格区间能不能正确切片 */
+function docOf(lines: string[]): string {
+  return lines.join('\n')
+}
+
+/**
+ * 极简 EditorView 替身：widget 的 update/read 只用到 state.doc 的 length / line / lineAt。
+ * 没有 querySelector，findView 拿不到 view，正好走「扫描快照」那条退路。
+ */
+function fakeView(lines: string[]) {
+  const starts: number[] = []
+  let at = 0
+  for (const line of lines) {
+    starts.push(at)
+    at += line.length + 1
+  }
+  const lineAt = (pos: number) => {
+    for (let i = starts.length - 1; i >= 0; i--) {
+      if (starts[i] <= pos)
+        return { number: i + 1, from: starts[i], to: starts[i] + lines[i].length, text: lines[i] }
+    }
+    throw new Error(`position ${pos} out of range`)
+  }
+  return {
+    state: {
+      doc: {
+        length: docOf(lines).length,
+        line: (number: number) => lineAt(starts[number - 1]),
+        lineAt,
+      },
+    },
+  }
+}
+
 test('表格：表头 + 分隔行 + 数据行，对齐三态与区间', () => {
   const lines = ['| 名字 | 数量 | 备注 |', '|:---|:---:|---:|', '| 苹果 | 3 | 甜 |', '| 梨 | 5 | 酸 |', '']
   const input = rows(lines)
   const block = parseTableBlock(input, 0)
   assert.ok(block)
-  assert.deepEqual(block.header, ['名字', '数量', '备注'])
+  assert.deepEqual(block.header.map(cell => cell.text), ['名字', '数量', '备注'])
   assert.deepEqual(block.align, ['left', 'center', 'right'])
-  assert.deepEqual(block.body.map(row => row.cells), [['苹果', '3', '甜'], ['梨', '5', '酸']])
+  assert.deepEqual(block.body.map(row => row.cells.map(cell => cell.text)), [['苹果', '3', '甜'], ['梨', '5', '酸']])
+  // 操作条按整块重写，原始行文本也要带上
+  assert.deepEqual(block.lines, lines.slice(0, 4))
   // 区间恰好覆盖四行源码，不吃后面的空行
   assert.equal(block.from, input[0].from)
   assert.equal(block.to, input[3].from + input[3].text.length)
@@ -55,7 +91,10 @@ test('表格：`\\|` 是单元格内容，不拆列', () => {
   const lines = ['| 表达式 | 值 |', '|---|---|', '| a \\| b | 1 |', '']
   const block = parseTableBlock(rows(lines), 0)
   assert.ok(block)
-  assert.deepEqual(block.body[0].cells, ['a | b', '1'])
+  assert.deepEqual(block.body[0].cells.map(cell => cell.text), ['a | b', '1'])
+  // 区间按文档长度算：切片拿回的是原始写法 `a \| b`
+  const cell = block.body[0].cells[0]
+  assert.equal(docOf(lines).slice(cell.from, cell.to), 'a \\| b')
 })
 
 test('表格：围栏代码块里的管道行不渲染', () => {
@@ -134,17 +173,28 @@ test('图片：widget 覆盖整行（含缩进外的内容），未转义管道�
 
 interface FakeEvent {
   preventDefault?: () => void
+  stopPropagation?: () => void
   target?: FakeEl
   key?: string
+  shiftKey?: boolean
 }
 
 class FakeEl {
   children: FakeEl[] = []
   parent: FakeEl | null = null
   textContent = ''
+  className = ''
+  focused = false
   style = { cssText: '' }
   listeners: Record<string, Array<(event: FakeEvent) => void>> = {}
   attrs: Record<string, string> = {}
+  classes = new Set<string>()
+  classList = {
+    add: (name: string) => { this.classes.add(name) },
+    remove: (name: string) => { this.classes.delete(name) },
+    contains: (name: string) => this.classes.has(name),
+  }
+
   dataset: Record<string, string>
   src = ''
   alt = ''
@@ -186,10 +236,28 @@ class FakeEl {
     return this.attrs[name] ?? null
   }
 
-  closest(tag: string): FakeEl | null {
-    if (this.tagName === tag)
+  setAttribute(name: string, value: string) {
+    this.attrs[name] = String(value)
+  }
+
+  removeAttribute(name: string) {
+    delete this.attrs[name]
+  }
+
+  focus() {
+    this.focused = true
+  }
+
+  closest(selector: string): FakeEl | null {
+    // 只支持标签选择器列表（widget 里用的是 'td,th'）
+    const tags = selector.split(',').map(tag => tag.trim())
+    if (tags.includes(this.tagName))
       return this
-    return this.parent ? this.parent.closest(tag) : null
+    return this.parent ? this.parent.closest(selector) : null
+  }
+
+  querySelector() {
+    return null
   }
 
   fire(type: string, event: FakeEvent = {}) {
@@ -222,7 +290,10 @@ test('表格 widget：表头/对齐/数据行，行上带源码偏移', () => {
   const span = scanTable(lines)[0]
   const wrapper = span.create({ from: span.from, to: span.to, activate: () => {} }) as unknown as FakeEl
 
-  assert.match(wrapper.style.cssText, /overflow-x:auto/)
+  // wrapper 只当操作条的定位基准，横向滚动放内层，免得把操作条裁掉
+  assert.equal(wrapper.className, 'tp-table-wrap')
+  assert.match(wrapper.style.cssText, /position:relative/)
+  assert.match(wrapper.children[0].style.cssText, /overflow-x:auto/)
   const head = wrapper.all('th')
   assert.deepEqual(head.map(el => el.textContent), ['a', 'b'])
   assert.match(head[0].style.cssText, /text-align:left/)
@@ -234,23 +305,27 @@ test('表格 widget：表头/对齐/数据行，行上带源码偏移', () => {
   assert.deepEqual(wrapper.all('td').map(el => el.textContent), ['1', '2', '3', '4'])
 })
 
-test('表格 widget：点某一行回该行源码，键盘回车回表头', async () => {
+test('表格 widget：点格子进编辑不跳源码，部件聚焦时回车/空格回源码', () => {
   const lines = ['| a | b |', '|:--|--:|', '| 1 | 2 |', '| 3 | 4 |', '']
-  const input = rows(lines)
   const span = scanTable(lines)[0]
   const hits: Array<number | undefined> = []
-  const wrapper = span.create({ from: span.from, to: span.to, activate: pos => hits.push(pos) }) as unknown as FakeEl
+  const wrapper = span.create({ from: span.from, to: span.to, activate: pos => hits.push(pos), edit: () => {} }) as unknown as FakeEl
 
-  // 点第 2 个数据行的单元格：事件从 td 冒泡上来，得认出所在 tr
-  wrapper.fire('mousedown', { preventDefault: () => {}, target: wrapper.all('td')[2] })
-  // 延后一拍，等 CM 自己按坐标设完选区再抢回光标
+  // 点格子：进编辑态，不回源码
+  const td = wrapper.all('td')[2]
+  wrapper.fire('mousedown', { preventDefault: () => {}, target: td })
+  assert.equal(td.getAttribute('data-editing'), '1')
   assert.deepEqual(hits, [])
-  await sleep()
-  assert.deepEqual(hits, [input[3].from])
 
-  wrapper.fire('keydown', { preventDefault: () => {}, key: 'Enter' })
-  wrapper.fire('keydown', { preventDefault: () => {}, key: 'a' })
-  assert.deepEqual(hits, [input[3].from, span.from])
+  // 点表格空白处（wrapper 自己）：只拦事件，也不跳
+  wrapper.fire('mousedown', { preventDefault: () => {}, target: wrapper })
+  assert.deepEqual(hits, [])
+
+  // 部件聚焦时回车 / 空格回源码，别的键不动
+  wrapper.fire('keydown', { preventDefault: () => {}, target: wrapper, key: 'Enter' })
+  wrapper.fire('keydown', { preventDefault: () => {}, target: wrapper, key: ' ' })
+  wrapper.fire('keydown', { preventDefault: () => {}, target: wrapper, key: 'a' })
+  assert.deepEqual(hits, [span.from, span.from])
 })
 
 test('图片 widget：img 属性与加载失败占位', async () => {
@@ -298,4 +373,168 @@ test('粘贴：段落中间补行后确实能识别成图片 widget', () => {
   const spans = imageWidgetRules[0].scan({ rows: rows(lines) })
   assert.equal(spans.length, 1)
   assert.equal(spans[0].from, rows(lines)[1].from)
+})
+
+// ---- 就地编辑：区间、写回、退出 ----
+
+test('表格：单元格区间能在文档里正确切片，空格子是空区间', () => {
+  const lines = ['| 名字 | 数量 |', '|:---|:---:|', '| 苹果 | 3 |', '|  | 7 |', '']
+  const block = parseTableBlock(rows(lines), 0)
+  assert.ok(block)
+  const doc = docOf(lines)
+  for (const cell of [...block.header, ...block.body.flatMap(row => row.cells)])
+    assert.equal(doc.slice(cell.from, cell.to), cell.text)
+
+  // 空格子收成空区间：写回是插入，不会顺手吃掉右边的空格
+  const empty = block.body[1].cells[0]
+  assert.equal(empty.text, '')
+  assert.equal(empty.from, empty.to)
+})
+
+test('表格 widget：单击格子进编辑，输入按原始区间写回', () => {
+  const lines = ['| a | b |', '|:--|--:|', '| 1 | 2 |', '']
+  const span = scanTable(lines)[0]
+  const edits: Array<[number, number, string]> = []
+  let activates = 0
+  const wrapper = span.create({
+    from: span.from,
+    to: span.to,
+    activate: () => { activates++ },
+    edit: (from: number, to: number, text: string) => edits.push([from, to, text]),
+  }) as unknown as FakeEl
+
+  const td = wrapper.all('td')[0]
+  wrapper.fire('mousedown', { preventDefault: () => {}, target: td })
+  assert.equal(td.getAttribute('contenteditable'), 'plaintext-only')
+  assert.equal(td.getAttribute('data-editing'), '1')
+  assert.equal(td.classList.contains('tp-cell-editing'), true)
+  assert.equal(td.focused, true)
+  assert.equal(activates, 0) // 进编辑不跳源码
+
+  const block = parseTableBlock(rows(lines), 0)
+  assert.ok(block)
+  const cell = block.body[0].cells[0]
+  const next = block.body[0].cells[1]
+
+  // 管道转义、首尾空白、换行都按文档规则收敛
+  td.textContent = ' a|b '
+  wrapper.fire('input', { target: td })
+  assert.deepEqual(edits, [[cell.from, cell.to, 'a\\|b']])
+  // 写回后这一格变长：后面格子的区间自己跟上（内核 eq 可能不重算）
+  assert.equal(td.getAttribute('data-to'), String(cell.from + 4))
+  assert.equal(wrapper.all('td')[1].getAttribute('data-from'), String(next.from + 3))
+
+  td.textContent = '  x\ny  '
+  wrapper.fire('input', { target: td })
+  assert.deepEqual(edits[1], [cell.from, cell.from + 4, 'x y'])
+
+  // Esc 退出编辑态，显示跟着收一遍空白
+  td.textContent = '  z  '
+  wrapper.fire('keydown', { preventDefault: () => {}, target: td, key: 'Escape' })
+  assert.equal(td.getAttribute('contenteditable'), null)
+  assert.equal(td.classList.contains('tp-cell-editing'), false)
+  assert.equal(td.textContent, 'z')
+})
+
+test('表格 widget：Tab / Shift+Tab / Enter 在格子间走，失焦退出编辑', () => {
+  const lines = ['| a | b |', '|:--|--:|', '| 1 | 2 |', '| 3 | 4 |', '']
+  const span = scanTable(lines)[0]
+  const wrapper = span.create({ from: span.from, to: span.to, activate: () => {}, edit: () => {} }) as unknown as FakeEl
+  const cells = wrapper.all('th').concat(wrapper.all('td'))
+  assert.equal(cells.length, 6)
+
+  const press = (el: FakeEl, key: string, shiftKey = false) => {
+    let prevented = false
+    wrapper.fire('keydown', {
+      target: el,
+      key,
+      shiftKey,
+      preventDefault: () => { prevented = true },
+    })
+    return prevented
+  }
+
+  wrapper.fire('mousedown', { preventDefault: () => {}, target: cells[1] })
+  assert.equal(cells[1].getAttribute('data-editing'), '1')
+
+  // Tab 走下一个格
+  assert.equal(press(cells[1], 'Tab'), true)
+  assert.equal(cells[1].getAttribute('data-editing'), null)
+  assert.equal(cells[2].getAttribute('data-editing'), '1')
+  // Shift+Tab 回上一个
+  press(cells[2], 'Tab', true)
+  assert.equal(cells[1].getAttribute('data-editing'), '1')
+  // Enter 下移一行同列；最后一行留在原地，不往格子里塞换行
+  press(cells[1], 'Enter')
+  assert.equal(cells[3].getAttribute('data-editing'), '1')
+  press(cells[3], 'Enter')
+  assert.equal(cells[5].getAttribute('data-editing'), '1')
+  assert.equal(press(cells[5], 'Enter'), true)
+  assert.equal(cells[5].getAttribute('data-editing'), '1')
+  // Tab 越过最后一格：退出编辑，把 Tab 交还浏览器
+  assert.equal(press(cells[5], 'Tab'), false)
+  assert.equal(cells[5].getAttribute('data-editing'), null)
+  // 失焦也退出
+  wrapper.fire('mousedown', { preventDefault: () => {}, target: cells[0] })
+  assert.equal(cells[0].getAttribute('data-editing'), '1')
+  wrapper.fire('focusout', { target: cells[0] })
+  assert.equal(cells[0].getAttribute('data-editing'), null)
+})
+
+test('表格 widget：update 按新文档刷新内容与区间，编辑中的格子不动', () => {
+  const lines = ['| a | b |', '|:--|--:|', '| 1 | 2 |', '']
+  const span = scanTable(lines)[0]
+  const wrapper = span.create({ from: span.from, to: span.to, activate: () => {}, edit: () => {} }) as unknown as FakeEl
+  assert.ok(span.update)
+  const update = span.update as (dom: FakeEl, view: unknown) => boolean
+
+  // 正文变长：表头变宽，后面所有格子的区间右移
+  const next = ['| aa | b |', '|:--|--:|', '| 11 | 2 |', '']
+  assert.equal(update(wrapper, fakeView(next)), true)
+  const cells = wrapper.all('th').concat(wrapper.all('td'))
+  assert.deepEqual(cells.map(el => el.textContent), ['aa', 'b', '11', '2'])
+  assert.equal(cells[0].getAttribute('data-from'), '2')
+  assert.equal(cells[0].getAttribute('data-to'), '4')
+
+  // 编辑中的格子：内容归用户，区间照样刷新
+  cells[2].setAttribute('data-editing', '1')
+  cells[2].textContent = '用户正在输入'
+  assert.equal(update(wrapper, fakeView(['| aa | b |', '|:--|--:|', '| 99 | 2 |', ''])), true)
+  assert.equal(cells[2].textContent, '用户正在输入')
+  assert.equal(cells[2].getAttribute('data-from'), '23')
+  assert.equal(cells[2].getAttribute('data-to'), '25')
+
+  // 行列数变了：交给内核重建
+  assert.equal(update(wrapper, fakeView(['| a | b | c |', '|:--|--:|---|', '| 1 | 2 | 3 |', ''])), false)
+  // 表格还没写完（缺尾行）：宁可不渲染，也不动 DOM
+  assert.equal(update(wrapper, fakeView(['| a | b |', '|:--|--:|', '| 1 | 2 |'])), false)
+})
+
+test('表格 widget：操作条按整块重写，缩进不进替换区间', () => {
+  const lines = ['  | a | b |', '  |:--|--:|', '  | 1 | 2 |', '  | 3 | 4 |', '']
+  const span = scanTable(lines)[0]
+  const calls: Array<[number, number, string]> = []
+  const wrapper = span.create({
+    from: span.from,
+    to: span.to,
+    activate: () => {},
+    edit: (from: number, to: number, text: string) => calls.push([from, to, text]),
+  }) as unknown as FakeEl
+
+  // 鼠标停在第一条数据行的第一格
+  wrapper.fire('mousemove', { target: wrapper.all('td')[0] })
+  const buttons = wrapper.all('button')
+  assert.deepEqual(buttons.map(el => el.textContent), ['+行', '-行', '+列', '-列', '对齐'])
+
+  buttons[0].fire('click', { preventDefault: () => {}, stopPropagation: () => {} }) // +行：在当前行后面插一行
+  assert.equal(calls.length, 1)
+  const [from, to, text] = calls[0]
+  assert.equal(from, span.from + 2) // 缩进留在替换区间外面
+  assert.equal(to, span.to)
+  const linesNext = text.split('\n')
+  assert.equal(linesNext.length, 5)
+  assert.equal(linesNext[0], '| a | b |')
+  assert.equal(linesNext[2], '| 1 | 2 |')
+  assert.equal(linesNext[4], '| 3 | 4 |')
+  assert.equal((linesNext[3].match(/\|/g) ?? []).length, 3) // 插进来的是同列数的空行
 })

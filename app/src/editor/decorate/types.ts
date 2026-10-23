@@ -6,6 +6,8 @@
  * 这样三条轨可以各写各的，唯一的耦合就是这个文件。
  */
 
+import type { EditorView } from '@codemirror/view'
+
 export interface Row {
   /** 这一行在文档里的起始偏移 */
   from: number
@@ -35,6 +37,11 @@ export interface WidgetContext {
   to: number
   /** 把光标放到原文某个偏移（默认 from），由内核实现，规则只管调用 */
   activate: (pos?: number) => void
+  /**
+   * 写回文档：把 `[from, to)` 换成 `text`。可选——只有可编辑部件（表格）会用到。
+   * 只做一次最小替换，不碰选区：部件里的输入框自己拿着焦点，选区一动反而丢焦点。
+   */
+  edit?: (from: number, to: number, text: string) => void
 }
 
 export interface WidgetSpan {
@@ -44,6 +51,17 @@ export interface WidgetSpan {
   create: (ctx: WidgetContext) => HTMLElement
   /** 可选：先给个高度，避免构建期间同步布局 */
   estimatedHeight?: number
+  /**
+   * 结构签名：只写「会改变 DOM 长相」的维度（起点、行列数、对齐），**别把正文写进去**。
+   * 签名相同 → 内核复用同一个 DOM 节点，只调 update；否则重建。
+   * 没有它（图片等只读部件）内核按 from/to 判等。
+   */
+  signature?: string
+  /**
+   * 文档变了但结构没变时，由部件自己把 DOM 同步成新内容。
+   * 返回 true 表示已处理；返回 false/不实现则内核读作"没变化"。
+   */
+  update?: (dom: HTMLElement, view: EditorView) => boolean
 }
 
 export interface ScanContext {

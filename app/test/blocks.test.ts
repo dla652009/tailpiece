@@ -92,3 +92,126 @@ test('从 source 切回 follow 时，表格在当前可见范围内就重新渲�
   const follow = source.update({ effects: setBlockModeEffect.of('follow') }).state
   assert.equal(replaced(follow, layer.field).length, 1)
 })
+// ---- 块级部件 DOM 复用（M2.6-A 内核） ----
+
+interface FakeSpanOptions {
+  signature?: string
+  update?: WidgetSpan['update']
+  create?: WidgetSpan['create']
+}
+
+const FAKE_DOC = 'a | b\nc | d'
+
+/** 假规则：文本里有 | 就把整篇当一个跨行块，便于测 eq / updateDOM / edit */
+function fakeTableRule(options: FakeSpanOptions = {}): WidgetRule {
+  return {
+    id: 'fake-table',
+    scan: (ctx) => {
+      const text = ctx.rows.map(row => row.text).join('\n')
+      if (!text.includes('|'))
+        return []
+      return [{
+        from: 0,
+        to: text.length,
+        create: options.create ?? (() => ({ classList: { add() {} } }) as unknown as HTMLElement),
+        signature: options.signature,
+        update: options.update,
+      }]
+    },
+  }
+}
+
+interface BlockWidgetLike {
+  eq: (other: BlockWidgetLike) => boolean
+  updateDOM: (dom: HTMLElement, view: EditorView) => boolean
+  toDOM: (view: EditorView) => HTMLElement
+}
+
+function firstWidget(state: EditorState, field: BlockLayer['field']): BlockWidgetLike {
+  let widget: BlockWidgetLike | undefined
+  state.field(field).decorations.between(0, state.doc.length, (_from, _to, value) => {
+    widget = (value.spec as { widget: BlockWidgetLike }).widget
+  })
+  if (!widget)
+    throw new Error('没有块级部件')
+  return widget
+}
+
+function widgetOf(rule: WidgetRule, doc = FAKE_DOC): BlockWidgetLike {
+  const layer = createBlockLayer({ rules: [rule] })
+  return firstWidget(stateWith(layer, doc), layer.field)
+}
+
+function stateWith(layer: BlockLayer, doc: string): EditorState {
+  return EditorState.create({ doc, extensions: layer.extension })
+}
+
+test('eq：有 signature 时连 to 一起比，正文一变就走 updateDOM 就地刷新', () => {
+  const rule = fakeTableRule({ signature: 'table:0:2x2' })
+  const a = widgetOf(rule, 'a | b\nc | d')
+  const b = widgetOf(rule, 'a | b\nc | ddd')
+  // 长度变了必须判不等，否则 CM 复用旧 DOM 且不调 updateDOM，撤销后会显示旧文字
+  assert.equal(a.eq(b), false)
+  assert.equal(b.eq(a), false)
+  // 完全没变才复用
+  const same = widgetOf(rule, 'a | b\nc | d')
+  assert.equal(a.eq(same), true)
+})
+
+test('eq：signature 变了就重建（行列数 / 对齐变化）', () => {
+  const a = widgetOf(fakeTableRule({ signature: 'table:0:2x2' }))
+  const b = widgetOf(fakeTableRule({ signature: 'table:0:3x2' }))
+  assert.equal(a.eq(b), false)
+})
+
+test('eq：没有 signature 的部件（图片）仍按 from/to 判等', () => {
+  const rule = fakeTableRule()
+  const same = widgetOf(rule, FAKE_DOC)
+  const longer = widgetOf(rule, 'a | b\nc | ddd')
+  assert.equal(same.eq(same), true)
+  assert.equal(same.eq(longer), false)
+})
+
+test('eq：interactive 不同不判等（rendered 与 follow 的部件不能复用）', () => {
+  const layer = createBlockLayer({ rules: [fakeTableRule({ signature: 'table:0:2x2' })] })
+  const base = stateWith(layer, FAKE_DOC)
+  const rendered = base.update({ effects: setBlockModeEffect.of('rendered') }).state
+  assert.equal(firstWidget(base, layer.field).eq(firstWidget(rendered, layer.field)), false)
+})
+
+test('updateDOM：没有 update 返回 false，有 update 原样透传', () => {
+  const dom = {} as HTMLElement
+  const view = {} as EditorView
+  assert.equal(widgetOf(fakeTableRule({ signature: 's' })).updateDOM(dom, view), false)
+
+  let called = 0
+  const update: WidgetSpan['update'] = () => {
+    called++
+    return true
+  }
+  assert.equal(widgetOf(fakeTableRule({ signature: 's', update })).updateDOM(dom, view), true)
+  assert.equal(called, 1)
+})
+
+test('edit 通道：只派发最小 changes，不碰选区、不 scrollIntoView', () => {
+  let ctx: WidgetContext | undefined
+  const create: WidgetSpan['create'] = (context) => {
+    ctx = context
+    return { classList: { add() {} } } as unknown as HTMLElement
+  }
+  const layer = createBlockLayer({ rules: [fakeTableRule({ signature: 's', create })] })
+  const state = stateWith(layer, FAKE_DOC)
+  const dispatched: unknown[] = []
+  const view = {
+    state,
+    dispatch: (spec: unknown) => {
+      dispatched.push(spec)
+    },
+    focus: () => {},
+  } as unknown as EditorView
+
+  firstWidget(state, layer.field).toDOM(view)
+  assert.ok(ctx?.edit)
+  ctx.edit(0, 5, 'X')
+  assert.deepEqual(dispatched, [{ changes: { from: 0, to: 5, insert: 'X' } }])
+})

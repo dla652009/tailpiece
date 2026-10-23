@@ -1,0 +1,312 @@
+/**
+ * 表格的文本手术：只改 markdown 行，不碰 DOM、不碰编辑器。
+ *
+ * 为什么单独一层：渲染态表格上那排「+行 / -列 / 对齐」按钮，
+ * 每个动作的本质都是「把这十几行管道符重写一遍」；写成纯函数才能在 node 里直跑测试。
+ *
+ * 一条纪律：**没被操作动到的单元格，字节保持原样**。
+ * 所以这里按"原始分段"切（含两侧空格），join 回去能逐字节还原——用户手写的对齐空格不许被重排。
+ */
+
+/** 单元格对齐；null = 分隔行没写冒号（GFM 默认左对齐） */
+export type Align = 'left' | 'center' | 'right' | null
+
+/** 一行管道符的原始切分：lead/trail 记录首尾有没有 `|`，segs 是管道之间的原始文本 */
+export interface RowParts {
+  lead: boolean
+  trail: boolean
+  segs: string[]
+}
+
+export type TableOp
+  = | { kind: 'addRow', at?: number }
+    | { kind: 'appendRow' }
+    | { kind: 'removeRow', at: number }
+    | { kind: 'addCol', at: number }
+    | { kind: 'removeCol', at: number }
+    | { kind: 'alignCol', at: number, align: Align }
+
+/** 空单元格：三个空格，跟手写 `|   |` 观感一致 */
+const EMPTY_CELL = '   '
+
+/** 分隔行插入的新格：左对齐，两侧留空格 */
+const NEW_DIVIDER = ' --- '
+
+/** 按未转义的 `|` 切成原始分段；`\|` 属于内容，不切 */
+export function splitRow(line: string): RowParts {
+  const segs: string[] = []
+  let current = ''
+  let index = 0
+  while (index < line.length) {
+    const char = line[index]
+    if (char === '\\' && line[index + 1] === '|') {
+      current += '\\|'
+      index += 2
+      continue
+    }
+    if (char === '|') {
+      segs.push(current)
+      current = ''
+      index++
+      continue
+    }
+    current += char
+    index++
+  }
+  segs.push(current)
+
+  // 首尾带管道符时，首段和末段都是空串（或者只有空白）
+  const lead = segs.length > 1 && segs[0].trim() === ''
+  const trail = segs.length > 1 && segs[segs.length - 1].trim() === ''
+  if (lead)
+    segs.shift()
+  if (trail)
+    segs.pop()
+  return { lead, trail, segs }
+}
+
+/** splitRow 的逆操作：不动任何分段内容，逐字节还原 */
+export function joinRow(parts: RowParts): string {
+  const body = parts.segs.join('|')
+  return `${parts.lead ? '|' : ''}${body}${parts.trail ? '|' : ''}`
+}
+
+/** 分隔行的一格判读：非法返回 undefined（表格识别要退回源码） */
+export function parseAlignSegment(segment: string): Align | undefined {
+  const text = segment.trim()
+  if (!/^:?-+:?$/.test(text))
+    return undefined
+  const left = text.startsWith(':')
+  const right = text.endsWith(':')
+  if (left && right)
+    return 'center'
+  if (left)
+    return 'left'
+  if (right)
+    return 'right'
+  return null
+}
+
+/** 按对齐写出一格分隔符（带两侧空格，长度对齐手写习惯） */
+export function emitAlign(align: Align): string {
+  if (align === 'center')
+    return ' :---: '
+  if (align === 'right')
+    return ' ---: '
+  if (align === 'left')
+    return ' :--- '
+  return NEW_DIVIDER
+}
+
+/** 表格的列数 = 表头分段数 */
+export function columnCount(lines: readonly string[]): number {
+  const header = lines[0]
+  return header ? splitRow(header).segs.length : 0
+}
+
+/**
+ * 执行一个表格操作，返回重写后的整块行；不该执行时返回 null（按钮据此置灰）。
+ * `lines[0]` 是表头、`lines[1]` 是分隔行、其余是数据行——调用方负责保证这个前提。
+ */
+export function applyTableOp(lines: readonly string[], op: TableOp): string[] | null {
+  const header = lines[0]
+  const divider = lines[1]
+  if (!header || !divider)
+    return null
+
+  const cols = columnCount(lines)
+  if (cols === 0)
+    return null
+
+  const out = lines.slice()
+  const bodyStart = 2
+
+  switch (op.kind) {
+    case 'appendRow':
+    case 'addRow': {
+      const at = op.kind === 'addRow' && op.at !== undefined
+        ? Math.max(bodyStart, Math.min(op.at, out.length))
+        : out.length
+      const { lead, trail } = splitRow(header)
+      const cells = Array.from({ length: cols }).fill(EMPTY_CELL) as string[]
+      out.splice(at, 0, joinRow({ lead, trail, segs: cells }))
+      return out
+    }
+
+    case 'removeRow': {
+      if (op.at < bodyStart || op.at >= out.length)
+        return null
+      // 只剩一行数据时不清空表格：把这一行的格子清空，留着给用户接着打（Typora 同款行为）
+      if (out.length - bodyStart === 1) {
+        const { lead, trail } = splitRow(out[op.at])
+        out[op.at] = joinRow({ lead, trail, segs: Array.from({ length: cols }).fill(EMPTY_CELL) as string[] })
+        return out
+      }
+      out.splice(op.at, 1)
+      return out
+    }
+
+    case 'addCol': {
+      const at = Math.max(0, Math.min(op.at, cols))
+      return out.map((line, index) => {
+        const parts = splitRow(line)
+        parts.segs.splice(at, 0, index === 1 ? NEW_DIVIDER : EMPTY_CELL)
+        return joinRow(parts)
+      })
+    }
+
+    case 'removeCol': {
+      // 最后一列不走：删完就不是表格了
+      if (cols <= 1)
+        return null
+      const at = Math.max(0, Math.min(op.at, cols - 1))
+      return out.map((line) => {
+        const parts = splitRow(line)
+        parts.segs.splice(at, 1)
+        return joinRow(parts)
+      })
+    }
+
+    case 'alignCol': {
+      const at = Math.max(0, Math.min(op.at, cols - 1))
+      const parts = splitRow(out[1])
+      if (!parts.segs[at])
+        return null
+      parts.segs[at] = emitAlign(op.align)
+      out[1] = joinRow(parts)
+      return out
+    }
+  }
+}
+
+/** 点一下对齐按钮的轮转顺序：左 → 中 → 右 → 左 */
+export function nextAlign(current: Align): Align {
+  if (current === 'left')
+    return 'center'
+  if (current === 'center')
+    return 'right'
+  if (current === 'right')
+    return null
+  return 'left'
+}
+
+/** 工具栏要读的现场：整块行 + 鼠标停在哪一格（row 0 = 表头，1 = 分隔行） */
+export interface TableTarget {
+  from: number
+  to: number
+  lines: string[]
+  row: number
+  col: number
+}
+
+export interface TableToolbarOptions {
+  /** 每次点击现取——文档可能正在变，闭包里的旧值会把表格改坏 */
+  read: () => TableTarget | null
+  /** 整块替换：把 [from, to) 换成新文本 */
+  edit: (from: number, to: number, text: string) => void
+}
+
+/** 表头那一行不允许删（删了整个表格结构就散了） */
+function isHeaderRow(row: number): boolean {
+  return row === 0
+}
+
+/**
+ * 表格悬停操作条。纯文字、11px、无底纹——它只是表格的页边注，
+ * 不该长得像一排按钮。位置由外层（表格 wrapper）负责，这里只管内容与点击。
+ */
+export function createTableToolbar(options: TableToolbarOptions): HTMLElement {
+  const bar = document.createElement('div')
+  bar.className = 'tp-table-bar'
+  bar.style.cssText = [
+    'position:absolute',
+    'top:-1.55em',
+    'right:0',
+    'display:flex',
+    'gap:0.9em',
+    'font-family:var(--font-sans)',
+    'font-size:11px',
+    'line-height:1',
+    'letter-spacing:0.04em',
+    'color:var(--ink-faint)',
+    'user-select:none',
+    'opacity:0',
+    'transition:opacity var(--dur) var(--ease)',
+  ].join(';')
+
+  const apply = (op: Parameters<typeof applyTableOp>[1]) => {
+    const target = options.read()
+    if (!target)
+      return
+    const next = applyTableOp(target.lines, op)
+    if (!next || next.join('\n') === target.lines.join('\n'))
+      return
+    options.edit(target.from, target.to, next.join('\n'))
+  }
+
+  const add = (label: string, title: string, run: () => void) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = label
+    button.title = title
+    button.style.cssText = [
+      'all:unset',
+      'cursor:pointer',
+      'padding:0.15em 0.1em',
+      'color:inherit',
+      'transition:color var(--dur) var(--ease)',
+    ].join(';')
+    button.addEventListener('mouseenter', () => {
+      button.style.color = 'var(--ink)'
+    })
+    button.addEventListener('mouseleave', () => {
+      button.style.color = ''
+    })
+    // 关键：mousedown 一旦漏到编辑器，表格就会被当成"点了一下"而丢焦点
+    button.addEventListener('mousedown', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+    })
+    button.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      run()
+    })
+    bar.append(button)
+  }
+
+  add('+行', '在下方插入一行', () => {
+    const target = options.read()
+    if (!target)
+      return
+    apply({ kind: 'addRow', at: Math.max(2, target.row + 1) })
+  })
+  add('-行', '删掉这一行', () => {
+    const target = options.read()
+    if (!target || isHeaderRow(target.row))
+      return
+    apply({ kind: 'removeRow', at: Math.max(2, target.row) })
+  })
+  add('+列', '在右侧插入一列', () => {
+    const target = options.read()
+    if (!target)
+      return
+    apply({ kind: 'addCol', at: target.col + 1 })
+  })
+  add('-列', '删掉这一列', () => {
+    const target = options.read()
+    if (!target)
+      return
+    apply({ kind: 'removeCol', at: target.col })
+  })
+  add('对齐', '左 / 中 / 右 轮转', () => {
+    const target = options.read()
+    if (!target)
+      return
+    const divider = splitRow(target.lines[1] ?? '')
+    const current = parseAlignSegment(divider.segs[target.col] ?? '') ?? null
+    apply({ kind: 'alignCol', at: target.col, align: nextAlign(current) })
+  })
+
+  return bar
+}

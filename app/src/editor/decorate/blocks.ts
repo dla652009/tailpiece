@@ -70,7 +70,21 @@ class BlockWidget extends WidgetType {
   }
 
   override eq(other: BlockWidget): boolean {
-    return other.span.from === this.span.from && other.span.to === this.span.to && other.interactive === this.interactive
+    if (other.interactive !== this.interactive)
+      return false
+    // 有签名（表格）的部件连 to 一起比：正文一变就判不等，交给 updateDOM 就地刷新，
+    // 撤销与外部改动都能自愈；CM 复用同一个 DOM 节点，contenteditable 焦点不丢
+    if (this.span.signature !== undefined || other.span.signature !== undefined) {
+      return other.span.from === this.span.from
+        && other.span.to === this.span.to
+        && other.span.signature === this.span.signature
+    }
+    return other.span.from === this.span.from && other.span.to === this.span.to
+  }
+
+  // 判等为假但 DOM 还能用时分到这条：部件自己刷新内容，返回 false 则重建
+  override updateDOM(dom: HTMLElement, view: EditorView): boolean {
+    return this.span.update?.(dom, view) ?? false
   }
 
   override toDOM(view: EditorView): HTMLElement {
@@ -83,6 +97,10 @@ class BlockWidget extends WidgetType {
         const target = Math.min(typeof pos === 'number' ? pos : this.span.from, view.state.doc.length)
         view.dispatch({ selection: { anchor: target }, scrollIntoView: true })
         view.focus()
+      },
+      // 只做一次最小替换：不看选区、不 scrollIntoView，焦点留在部件自己的输入框上
+      edit: (from, to, text) => {
+        view.dispatch({ changes: { from, to, insert: text } })
       },
     })
     element.classList.add('cm-decorate-block')
