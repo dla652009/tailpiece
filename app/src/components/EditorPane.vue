@@ -14,6 +14,7 @@ import { collectHeadings } from '../editor/headings'
 import { blockSpanRules } from '../editor/rules/block'
 import { tailSpanRules } from '../editor/rules/tail'
 import { createEditorExtensions } from '../editor/setup'
+import { codeWidgetRules } from '../editor/widgets/code'
 import { imageWidgetRules, setImageSrcResolver } from '../editor/widgets/image'
 import { tableWidgetRules } from '../editor/widgets/table'
 import { isTauri } from '../lib/ipc'
@@ -73,7 +74,7 @@ function resolveImageSrc(url: string): string {
 }
 
 // 块级层：整个编辑器实例共用一份 field，换文档时 state 重建但 field 复用
-const blockLayer = createBlockLayer({ rules: tableWidgetRules })
+const blockLayer = createBlockLayer({ rules: [...tableWidgetRules, ...codeWidgetRules] })
 
 function buildExtensions(): Extension[] {
   return [
