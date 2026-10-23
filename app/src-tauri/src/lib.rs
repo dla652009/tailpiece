@@ -11,6 +11,11 @@ const RECENT_MAX: usize = 12;
 /// 正文呈现方式白名单，与 contracts.ts 的 ViewMode 对齐。
 /// 配置里存自由字符串而不是 enum：用户手改写错时降级成默认，别让编辑器起不来
 const VIEW_MODES: [&str; 3] = ["follow", "rendered", "source"];
+/// 设置项合法区间，与 contracts.ts 的 SETTING_DEFAULTS 注释约定一致。
+/// 手改写坏了就清成 None，让前端回落默认值，而不是纠正成一个用户没选的数
+const FONT_SIZE_RANGE: (f64, f64) = (13.0, 22.0);
+const MEASURE_RANGE: (f64, f64) = (34.0, 64.0);
+const AUTOSAVE_DELAY_RANGE: (f64, f64) = (200.0, 5000.0);
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +60,18 @@ pub struct Prefs {
     /// 上次的正文呈现方式。存字符串不存 enum，非法值在 normalize_prefs 里清掉
     #[serde(skip_serializing_if = "Option::is_none")]
     pub view_mode: Option<String>,
+    /// 正文字号（px），13–22；越界或 NaN 在 normalize_prefs 里清成 None
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<f64>,
+    /// 中文版心（em），34–64
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub measure: Option<f64>,
+    /// 段末尾花开关，None 表示用户没调过
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_tail: Option<bool>,
+    /// 自动保存间隔（ms），200–5000
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub autosave_delay: Option<f64>,
 }
 
 /// savePrefs 的入参：只带要改的字段，缺的沿用磁盘旧值。
@@ -72,6 +89,11 @@ struct PrefsPatch {
     find_regex: Option<bool>,
     /// viewMode 只增不改：没发就沿用磁盘旧值（显式 null 也当没发，白名单外由 normalize 清）
     view_mode: Option<String>,
+    /// 设置项：没发就沿用磁盘旧值，发了就在 normalize 里校验区间
+    font_size: Option<f64>,
+    measure: Option<f64>,
+    show_tail: Option<bool>,
+    autosave_delay: Option<f64>,
 }
 
 /// 让 Option<Option<T>> 能把 JSON null 反序列化成 Some(None)
@@ -105,6 +127,18 @@ impl PrefsPatch {
         }
         if let Some(view_mode) = self.view_mode {
             base.view_mode = Some(view_mode);
+        }
+        if let Some(font_size) = self.font_size {
+            base.font_size = Some(font_size);
+        }
+        if let Some(measure) = self.measure {
+            base.measure = Some(measure);
+        }
+        if let Some(show_tail) = self.show_tail {
+            base.show_tail = Some(show_tail);
+        }
+        if let Some(autosave_delay) = self.autosave_delay {
+            base.autosave_delay = Some(autosave_delay);
         }
     }
 }
@@ -310,7 +344,13 @@ fn write_prefs(file: &Path, prefs: &Prefs) -> Result<(), String> {
     atomic_write(file, text.as_bytes())
 }
 
-/// 兜底裁剪：路径空的记录丢掉，最近列表不超过上限，呈现方式不在白名单就当缺省
+/// 区间校验：越界或非有限数清成 None，前端回落 SETTING_DEFAULTS
+fn clamp_optional(value: Option<f64>, (min, max): (f64, f64)) -> Option<f64> {
+    value.filter(|v| v.is_finite() && *v >= min && *v <= max)
+}
+
+/// 兜底裁剪：路径空的记录丢掉，最近列表不超过上限，呈现方式不在白名单就当缺省，
+/// 字号/版心/保存间隔越界同样清成缺省
 fn normalize_prefs(prefs: &mut Prefs) {
     prefs.recent.retain(|item| !item.path.is_empty());
     prefs.recent.truncate(RECENT_MAX);
@@ -321,6 +361,9 @@ fn normalize_prefs(prefs: &mut Prefs) {
     {
         prefs.view_mode = None;
     }
+    prefs.font_size = clamp_optional(prefs.font_size, FONT_SIZE_RANGE);
+    prefs.measure = clamp_optional(prefs.measure, MEASURE_RANGE);
+    prefs.autosave_delay = clamp_optional(prefs.autosave_delay, AUTOSAVE_DELAY_RANGE);
 }
 
 #[tauri::command]
@@ -658,6 +701,10 @@ mod tests {
             }),
             find_regex: true,
             view_mode: Some("source".into()),
+            font_size: Some(18.0),
+            measure: Some(52.0),
+            show_tail: Some(false),
+            autosave_delay: Some(1200.0),
         }
     }
 
@@ -834,6 +881,98 @@ mod tests {
         // 老配置完全没有这个字段
         fs::write(&file, r#"{"lastFile":"C:/a.md","dark":true,"focus":false}"#).unwrap();
         assert!(read_prefs_file(&file).unwrap().view_mode.is_none());
+    }
+
+    #[test]
+    fn settings_roundtrip_keeps_values() {
+        let dir = temp_dir("prefs-settings");
+        let file = dir.join("prefs.json");
+        let prefs = sample_prefs();
+        write_prefs(&file, &prefs).unwrap();
+        let read = read_prefs_file(&file).unwrap();
+        assert_eq!(read.font_size, Some(18.0));
+        assert_eq!(read.measure, Some(52.0));
+        assert_eq!(read.show_tail, Some(false));
+        assert_eq!(read.autosave_delay, Some(1200.0));
+
+        // 落盘用 camelCase，前端读得懂
+        let value = serde_json::to_value(&prefs).unwrap();
+        for key in ["fontSize", "measure", "showTail", "autosaveDelay"] {
+            assert!(value.get(key).is_some(), "配置里缺 {key}");
+        }
+    }
+
+    #[test]
+    fn normalize_clears_out_of_range_settings() {
+        let mut prefs = Prefs {
+            font_size: Some(40.0),
+            measure: Some(1.0),
+            show_tail: Some(true),
+            autosave_delay: Some(f64::NAN),
+            ..Prefs::default()
+        };
+        normalize_prefs(&mut prefs);
+        assert!(prefs.font_size.is_none());
+        assert!(prefs.measure.is_none());
+        assert!(prefs.autosave_delay.is_none());
+        // 合法开关不受影响
+        assert_eq!(prefs.show_tail, Some(true));
+
+        // 区间内的值原样留着
+        let mut ok = Prefs {
+            font_size: Some(13.0),
+            measure: Some(64.0),
+            autosave_delay: Some(200.0),
+            ..Prefs::default()
+        };
+        normalize_prefs(&mut ok);
+        assert_eq!(ok.font_size, Some(13.0));
+        assert_eq!(ok.measure, Some(64.0));
+        assert_eq!(ok.autosave_delay, Some(200.0));
+    }
+
+    #[test]
+    fn old_config_without_settings_fields_loads() {
+        let dir = temp_dir("prefs-settings-old");
+        let file = dir.join("prefs.json");
+        // M3 之前的配置里完全没有这四个字段
+        fs::write(
+            &file,
+            r#"{"lastFile":"C:/a.md","dark":true,"focus":false,"findRegex":true}"#,
+        )
+        .unwrap();
+        let read = read_prefs_file(&file).unwrap();
+        assert!(read.font_size.is_none());
+        assert!(read.measure.is_none());
+        assert!(read.show_tail.is_none());
+        assert!(read.autosave_delay.is_none());
+        assert_eq!(read.last_file.as_deref(), Some("C:/a.md"));
+
+        // 只带一部分设置：缺的照样是 None，不缺的不报错
+        fs::write(&file, r#"{"fontSize":19,"showTail":true}"#).unwrap();
+        let part = read_prefs_file(&file).unwrap();
+        assert_eq!(part.font_size, Some(19.0));
+        assert_eq!(part.show_tail, Some(true));
+        assert!(part.measure.is_none());
+        assert!(part.autosave_delay.is_none());
+    }
+
+    #[test]
+    fn patch_applies_settings_and_keeps_others() {
+        let mut base = sample_prefs();
+        let patch: PrefsPatch = serde_json::from_str(r#"{"fontSize":20,"showTail":true}"#).unwrap();
+        patch.apply(&mut base);
+        assert_eq!(base.font_size, Some(20.0));
+        assert_eq!(base.show_tail, Some(true));
+        // 没提到的字段照旧
+        assert_eq!(base.measure, Some(52.0));
+        assert_eq!(base.autosave_delay, Some(1200.0));
+        assert_eq!(base.view_mode.as_deref(), Some("source"));
+        // 越界补丁写进去后由 normalize 清掉，不 panic
+        let bad: PrefsPatch = serde_json::from_str(r#"{"fontSize":999}"#).unwrap();
+        bad.apply(&mut base);
+        normalize_prefs(&mut base);
+        assert!(base.font_size.is_none());
     }
 
     #[test]

@@ -19,18 +19,23 @@
   --font-sans: Inter, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
 
+  /* 正文字号：设置面板改的就是这一个（编辑器的 .cm-scroller 读它） */
+  --text-size: 17px;
+
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur: 150ms;
   --titlebar-h: 32px;
-  /* 版心：48 汉字封顶，留白只由窗口决定（两侧各 4.5rem）——再宽中文行长就不好读了 */
-  --measure-zh: min(48em, calc(100vw - 9rem));
+  /* 版心：48 汉字封顶，留白只由窗口决定（两侧各 4.5rem）——再宽中文行长就不好读了。
+     --measure-user 由设置面板写入（行内样式），这里只负责"封顶 + 随窗口收窄"两级退化：
+     行内变量会盖掉媒体查询里的规则，所以窄窗那级必须写在同一条表达式里。 */
+  --measure-zh: min(var(--measure-user, 48em), calc(100vw - 9rem));
   --measure-en: 68ch;
 }
 
 /* 窄窗退化：先收页边，再让掉行号（DESIGN §8.1） */
 @media (width < 640px) {
   :root {
-    --measure-zh: calc(100vw - 3rem);
+    --measure-zh: min(var(--measure-user, 48em), calc(100vw - 3rem));
   }
 }
 
