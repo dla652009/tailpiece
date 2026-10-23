@@ -363,44 +363,59 @@ function normalizeCellText(raw: string): string {
     .replace(/\|/g, '\\|')
 }
 
-/** 进编辑态时把光标放到内容末尾：mousedown 被拦下了，浏览器不会自己放 */
-function caretToEnd(el: HTMLElement): void {
-  // 测试里的 DOM 替身没有选区 API，取不到就安静退出
-  const doc: { getSelection?: () => Selection | null, createRange: () => Range } | undefined = el.ownerDocument
-  const selection = doc?.getSelection?.()
-  if (!doc || !selection)
-    return
-  const range = doc.createRange()
-  range.selectNodeContents(el)
-  range.collapse(false)
-  selection.removeAllRanges()
-  selection.addRange(range)
+/** 测环境的 DOM 替身没有 window / getComputedStyle：摆光标的整套逻辑只在真浏览器里跑 */
+function canMeasureCaret(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.getSelection === 'function'
+    && typeof getComputedStyle === 'function'
 }
 
-/** 点哪儿就落哪儿：mousedown 被拦下后浏览器不会自己摆光标，只能按坐标反查 */
-function caretToPoint(el: HTMLElement, x: number, y: number): boolean {
-  const doc = el.ownerDocument as (Document & {
-    caretRangeFromPoint?: (x: number, y: number) => Range | null
-    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node, offset: number } | null
-  }) | undefined
-  const selection = doc?.getSelection?.()
-  if (!doc || !selection)
-    return false
-  const range = doc.caretRangeFromPoint?.(x, y)
-    ?? (() => {
-      const pos = doc.caretPositionFromPoint?.(x, y)
-      if (!pos)
-        return null
-      const fallback = doc.createRange()
-      fallback.setStart(pos.offsetNode, pos.offset)
-      return fallback
-    })()
-  // 点到的不是这一格（点在 padding 或行末空白）就退回末尾，别把光标扔到别的格子里
-  if (!range || !el.contains(range.startContainer))
-    return false
-  selection.removeAllRanges()
-  selection.addRange(range)
-  return true
+/** 自绘光标的取用：格子里没有就建一根（空 div，不影响 textContent） */
+function caretOf(cell: HTMLElement): HTMLElement {
+  const existing = cell.querySelector?.('.tp-caret') as HTMLElement | null
+  if (existing)
+    return existing
+  const caret = document.createElement('div')
+  caret.className = 'tp-caret'
+  caret.setAttribute('aria-hidden', 'true')
+  caret.style.display = 'none'
+  cell.append(caret)
+  return caret
+}
+
+/**
+ * 把光标条摆到折叠选区的位置。宽选（拖选高亮）时藏起来——那会儿该看选区色。
+ * 空内容取不到矩形，退回格子的左内边距，保证永远有一根在闪。
+ */
+function placeCaret(cell: HTMLElement): void {
+  const caret = caretOf(cell)
+  const selection = window.getSelection()
+  const style = getComputedStyle(cell)
+  const lineHeight = Number.parseFloat(style.lineHeight)
+  const height = lineHeight > 0 ? lineHeight : Math.max(cell.clientHeight - 12, 12)
+  const box = cell.getBoundingClientRect()
+
+  if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) {
+    caret.style.display = 'none'
+    return
+  }
+  const range = selection.getRangeAt(0)
+  if (!cell.contains(range.startContainer)) {
+    caret.style.display = 'none'
+    return
+  }
+  const rect = range.getClientRects()[0]
+  if (!rect) {
+    caret.style.display = 'block'
+    caret.style.left = `${Number.parseFloat(style.paddingLeft) || 0}px`
+    caret.style.top = `${Number.parseFloat(style.paddingTop) || 0}px`
+    caret.style.height = `${height}px`
+    return
+  }
+  caret.style.display = 'block'
+  caret.style.left = `${rect.left - box.left}px`
+  caret.style.top = `${rect.top - box.top}px`
+  caret.style.height = `${Math.min(height, rect.height || height)}px`
 }
 
 function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
@@ -421,8 +436,10 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
   const cells: HTMLElement[] = []
   const state: TableState = { cells, view: null, block }
   tableState.set(wrapper, state)
-  /** 鼠标当前停的格子：操作条的 row/col 现读它 */
+  /** 鼠标当前停的格子：没有焦点时操作条的 row/col 读它 */
   let hoverCell: HTMLElement | null = null
+  /** 最后聚焦过的格子：activeElement 不可靠时兜底 */
+  let lastFocused: HTMLElement | null = null
 
   const cellOf = (target: EventTarget | null): HTMLElement | null => {
     const el = target as HTMLElement | null
@@ -432,6 +449,8 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
   const makeCell = (tag: 'th' | 'td', cell: Cell, index: number, extra: string): HTMLElement => {
     const el = document.createElement(tag)
     el.className = 'tp-cell'
+    // 创建即可编辑：单击就能落光标、直接拖选，不用先"进编辑态"
+    el.setAttribute('contenteditable', 'plaintext-only')
     el.textContent = cell.text
     el.setAttribute('data-from', String(cell.from))
     el.setAttribute('data-to', String(cell.to))
@@ -463,33 +482,73 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
   scroller.append(table)
   wrapper.append(scroller)
 
-  /** 进出编辑态：只在格子上挂 contenteditable，绝不调 ctx.activate（那会整块退回源码） */
-  const setEditing = (cell: HTMLElement, on: boolean, at?: { x: number, y: number }) => {
-    if (on) {
-      cell.setAttribute('contenteditable', 'plaintext-only')
-      cell.setAttribute('data-editing', '1')
-      cell.classList.add('tp-cell-editing')
-      cell.focus()
-      // 有坐标就按坐标摆，摆不成才退回末尾
-      if (!at || !caretToPoint(cell, at.x, at.y))
-        caretToEnd(cell)
-      return
+  /** 自绘光标的现场：只在格子有焦点时摆，每帧最多一次 */
+  let caretFrame = 0
+  let caretCell: HTMLElement | null = null
+
+  const hideCaret = () => {
+    for (const el of cells) {
+      const caret = el.querySelector?.('.tp-caret') as HTMLElement | null
+      if (caret)
+        caret.style.display = 'none'
     }
-    cell.removeAttribute('contenteditable')
-    cell.removeAttribute('data-editing')
-    cell.classList.remove('tp-cell-editing')
-    // 首尾空白不入库，退出编辑时把显示也抹平，免得和文档对不上
-    cell.textContent = (cell.textContent ?? '').trim()
   }
 
-  /** 现取一次文档现场：外部改动（撤销、别处编辑）后 DOM 上的区间可能已经过期 */
-  const resync = () => {
-    const view = state.view ?? findView(wrapper)
-    if (!view)
+  const scheduleCaret = (cell: HTMLElement) => {
+    if (!canMeasureCaret())
       return
-    const fresh = parseBlock(view, state.block.from)
-    if (fresh && paint(state, fresh))
-      state.block = fresh
+    caretCell = cell
+    if (caretFrame)
+      return
+    caretFrame = requestAnimationFrame(() => {
+      caretFrame = 0
+      const target = caretCell
+      if (!target || !wrapper.isConnected || !wrapper.contains?.(target))
+        return
+      // 焦点已经离开表格：别把光标画在失焦的格子上
+      const focus = document.activeElement
+      if (!focus || !wrapper.contains?.(focus))
+        return
+      placeCaret(target)
+    })
+  }
+
+  const onSelectionChange = () => {
+    if (caretCell && wrapper.isConnected)
+      scheduleCaret(caretCell)
+  }
+
+  /** 选区变化（方向键、拖选、点按）都靠它跟；只在格子聚焦期间挂 */
+  const watchSelection = () => {
+    (document as unknown as { addEventListener?: (type: string, listener: () => void) => void })
+      .addEventListener?.('selectionchange', onSelectionChange)
+  }
+
+  const unwatchSelection = () => {
+    (document as unknown as { removeEventListener?: (type: string, listener: () => void) => void })
+      .removeEventListener?.('selectionchange', onSelectionChange)
+  }
+
+  /** 光标所在的格子：焦点优先，其次选区落点，最后才回落鼠标悬停 */
+  const focusedCell = (): HTMLElement | null => {
+    const active = document.activeElement
+    const byActive = active && typeof (active as HTMLElement).closest === 'function'
+      ? (active as HTMLElement).closest('td,th') as HTMLElement | null
+      : null
+    if (byActive && cells.includes(byActive))
+      return byActive
+    // IME 期间 activeElement 可能不落在格子上，用选区落点兜一次
+    const selection = typeof window !== 'undefined' && typeof window.getSelection === 'function' ? window.getSelection() : null
+    const node = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).startContainer : null
+    const el = node ? (node.nodeType === 1 ? node as Element : node.parentElement) : null
+    const bySelection = el && typeof (el as HTMLElement).closest === 'function'
+      ? (el as HTMLElement).closest('td,th') as HTMLElement | null
+      : null
+    if (bySelection && cells.includes(bySelection))
+      return bySelection
+    if (lastFocused && cells.includes(lastFocused))
+      return lastFocused
+    return null
   }
 
   const read = (): TableTarget | null => {
@@ -499,7 +558,8 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
       return null
     // 缩进留在替换区间之外：操作条只重写管道符本身
     const indent = leadingSpace(current.lines[0] ?? '')
-    const index = hoverCell ? cells.indexOf(hoverCell) : -1
+    const target = focusedCell() ?? hoverCell
+    const index = target ? cells.indexOf(target) : -1
     const at = index >= 0 ? index : 0
     return {
       from: current.from + indent,
@@ -510,34 +570,22 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
     }
   }
 
-  // 单击格子即进编辑；表格空白处只拦一下事件，别把焦点抖出去
-  wrapper.addEventListener('mousedown', (event) => {
-    const cell = cellOf(event.target)
-    if (!cell) {
-      event.preventDefault()
-      return
-    }
-    // 已经在编辑的格子：让浏览器自己放光标，别抢
-    if (cell.getAttribute('data-editing') === '1')
-      return
-    event.preventDefault()
-    resync()
-    setEditing(cell, true, { x: event.clientX, y: event.clientY })
-  })
-
   // 输入写回文档：只替换这一格的区间，不碰选区，焦点才留得住
   let composing = false
   const commitCell = (target: EventTarget | null) => {
     const cell = cellOf(target)
-    if (!cell || cell.getAttribute('data-editing') !== '1' || !ctx.edit)
+    if (!cell || !ctx.edit)
       return
     const from = Number(cell.getAttribute('data-from'))
     const to = Number(cell.getAttribute('data-to'))
     if (!Number.isFinite(from) || !Number.isFinite(to))
       return
     const text = normalizeCellText(cell.textContent ?? '')
+    // 标"正在输入"：内核 update 刷新时靠它跳过这一格，光标才不会被抹掉
+    cell.setAttribute('data-editing', '1')
+    cell.classList.add('tp-cell-editing')
     ctx.edit(from, to, text)
-    // 内核只在结构变了时才回调 update，所以这一格和后面所有格的偏移自己先跟上
+    // 内核只在结构变了时才回调 update，这一格和后面所有格的偏移自己先跟上
     shiftCells(cells, cell, from, text.length - (to - from), text.length)
   }
 
@@ -554,14 +602,46 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
   wrapper.addEventListener('input', (event) => {
     if (composing || (event as InputEvent).isComposing)
       return
+    const cell = cellOf(event.target)
+    if (!cell)
+      return
     commitCell(event.target)
+    scheduleCaret(cell)
   })
 
-  // 失焦（点表格外、点别的格子）就退出编辑态
+  // 焦点进格子：摆自绘光标，盯着选区变化
+  wrapper.addEventListener('focusin', (event) => {
+    const cell = cellOf(event.target)
+    if (!cell)
+      return
+    lastFocused = cell
+    watchSelection()
+    scheduleCaret(cell)
+  })
+
+  // 失焦：收首尾空白、清"正在输入"标记、收起光标
   wrapper.addEventListener('focusout', (event) => {
     const cell = cellOf(event.target)
-    if (cell && cell.getAttribute('data-editing') === '1')
-      setEditing(cell, false)
+    if (cell && cell.getAttribute('data-editing') === '1') {
+      cell.removeAttribute('data-editing')
+      cell.classList.remove('tp-cell-editing')
+      cell.textContent = (cell.textContent ?? '').trim()
+    }
+    hideCaret()
+    unwatchSelection()
+  })
+
+  // 打字与鼠标落点都会改光标位置，各补量一次
+  wrapper.addEventListener('keyup', (event) => {
+    const cell = cellOf(event.target)
+    if (cell)
+      scheduleCaret(cell)
+  })
+
+  wrapper.addEventListener('mouseup', (event) => {
+    const cell = cellOf(event.target)
+    if (cell)
+      scheduleCaret(cell)
   })
 
   wrapper.addEventListener('mousemove', (event) => {
@@ -582,8 +662,8 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
     }
     if (event.key === 'Escape') {
       event.preventDefault()
-      setEditing(cell, false)
-      wrapper.focus()
+      // 交还焦点：失焦处理器负责收空白、清标记
+      cell.blur()
       return
     }
     if (event.key !== 'Tab' && event.key !== 'Enter')
@@ -596,17 +676,15 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
     const next: HTMLElement | undefined = cells[index + step]
     if (next) {
       event.preventDefault()
-      setEditing(cell, false)
-      setEditing(next, true)
+      next.focus()
+      scheduleCaret(next)
       return
     }
     if (event.key === 'Enter') {
       // 最后一行没有下一行可去：留在格子里，换行不入库
       event.preventDefault()
-      return
     }
-    // Tab 越界：退出编辑态，把焦点交还给浏览器
-    setEditing(cell, false)
+    // Tab 越界：不拦，交给浏览器
   })
 
   wrapper.append(createTableToolbar({

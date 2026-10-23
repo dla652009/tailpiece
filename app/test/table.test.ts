@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 // eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
 import { imageWidgetRules, ownLineSnippet, parseImageLine } from '../src/editor/widgets/image.ts'
+import { resizeTable } from '../src/editor/widgets/table-ops.ts'
 import { parseTableBlock, tableWidgetRules } from '../src/editor/widgets/table.ts'
 
 /** 把行文本拼成内核递进来的 Row[]，偏移按真实换行累加 */
@@ -248,6 +249,10 @@ class FakeEl {
     this.focused = true
   }
 
+  blur() {
+    this.focused = false
+  }
+
   closest(selector: string): FakeEl | null {
     // 只支持标签选择器列表（widget 里用的是 'td,th'）
     const tags = selector.split(',').map(tag => tag.trim())
@@ -305,19 +310,31 @@ test('表格 widget：表头/对齐/数据行，行上带源码偏移', () => {
   assert.deepEqual(wrapper.all('td').map(el => el.textContent), ['1', '2', '3', '4'])
 })
 
-test('表格 widget：点格子进编辑不跳源码，部件聚焦时回车/空格回源码', () => {
+test('表格 widget：格子创建即可编辑、可直接拖选，部件聚焦时回车/空格回源码', () => {
   const lines = ['| a | b |', '|:--|--:|', '| 1 | 2 |', '| 3 | 4 |', '']
   const span = scanTable(lines)[0]
   const hits: Array<number | undefined> = []
   const wrapper = span.create({ from: span.from, to: span.to, activate: pos => hits.push(pos), edit: () => {} }) as unknown as FakeEl
 
-  // 点格子：进编辑态，不回源码
+  // 每个 td/th 都是 tp-cell（选区色靠它），且创建即可编辑，不用先"进编辑态"
   const td = wrapper.all('td')[2]
-  wrapper.fire('mousedown', { preventDefault: () => {}, target: td })
-  assert.equal(td.getAttribute('data-editing'), '1')
+  assert.equal(td.className, 'tp-cell')
+  assert.ok(wrapper.all('th').every(el => el.className === 'tp-cell'))
+  assert.equal(td.getAttribute('contenteditable'), 'plaintext-only')
+  assert.equal(td.getAttribute('data-editing'), null)
+
+  // mousedown 不再 preventDefault：拦了就掐掉原生落点，格子没法直接拖选
+  let prevented = false
+  wrapper.fire('mousedown', {
+    preventDefault: () => {
+      prevented = true
+    },
+    target: td,
+  })
+  assert.equal(prevented, false)
   assert.deepEqual(hits, [])
 
-  // 点表格空白处（wrapper 自己）：只拦事件，也不跳
+  // 点表格空白处（wrapper 自己）：也不跳源码
   wrapper.fire('mousedown', { preventDefault: () => {}, target: wrapper })
   assert.deepEqual(hits, [])
 
@@ -391,7 +408,7 @@ test('表格：单元格区间能在文档里正确切片，空格子是空区�
   assert.equal(empty.from, empty.to)
 })
 
-test('表格 widget：单击格子进编辑，输入按原始区间写回', () => {
+test('表格 widget：格内输入按原始区间写回，失焦收空白', () => {
   const lines = ['| a | b |', '|:--|--:|', '| 1 | 2 |', '']
   const span = scanTable(lines)[0]
   const edits: Array<[number, number, string]> = []
@@ -403,23 +420,20 @@ test('表格 widget：单击格子进编辑，输入按原始区间写回', () =
     edit: (from: number, to: number, text: string) => edits.push([from, to, text]),
   }) as unknown as FakeEl
 
-  const td = wrapper.all('td')[0]
-  wrapper.fire('mousedown', { preventDefault: () => {}, target: td })
-  assert.equal(td.getAttribute('contenteditable'), 'plaintext-only')
-  assert.equal(td.getAttribute('data-editing'), '1')
-  assert.equal(td.classList.contains('tp-cell-editing'), true)
-  assert.equal(td.focused, true)
-  assert.equal(activates, 0) // 进编辑不跳源码
-
   const block = parseTableBlock(rows(lines), 0)
   assert.ok(block)
   const cell = block.body[0].cells[0]
   const next = block.body[0].cells[1]
+  const td = wrapper.all('td')[0]
 
   // 管道转义、首尾空白、换行都按文档规则收敛
   td.textContent = ' a|b '
   wrapper.fire('input', { target: td })
   assert.deepEqual(edits, [[cell.from, cell.to, 'a\\|b']])
+  assert.equal(activates, 0) // 输入不跳源码
+  // 标"正在输入"：内核 update 刷新时靠它跳过这一格
+  assert.equal(td.getAttribute('data-editing'), '1')
+  assert.equal(td.classList.contains('tp-cell-editing'), true)
   // 写回后这一格变长：后面格子的区间自己跟上（内核 eq 可能不重算）
   assert.equal(td.getAttribute('data-to'), String(cell.from + 4))
   assert.equal(wrapper.all('td')[1].getAttribute('data-from'), String(next.from + 3))
@@ -428,15 +442,15 @@ test('表格 widget：单击格子进编辑，输入按原始区间写回', () =
   wrapper.fire('input', { target: td })
   assert.deepEqual(edits[1], [cell.from, cell.from + 4, 'x y'])
 
-  // Esc 退出编辑态，显示跟着收一遍空白
+  // 失焦：收空白、清标记
   td.textContent = '  z  '
-  wrapper.fire('keydown', { preventDefault: () => {}, target: td, key: 'Escape' })
-  assert.equal(td.getAttribute('contenteditable'), null)
+  wrapper.fire('focusout', { target: td })
+  assert.equal(td.getAttribute('data-editing'), null)
   assert.equal(td.classList.contains('tp-cell-editing'), false)
   assert.equal(td.textContent, 'z')
 })
 
-test('表格 widget：Tab / Shift+Tab / Enter 在格子间走，失焦退出编辑', () => {
+test('表格 widget：Tab / Shift+Tab / Enter 在格子间走，Esc 交还焦点', () => {
   const lines = ['| a | b |', '|:--|--:|', '| 1 | 2 |', '| 3 | 4 |', '']
   const span = scanTable(lines)[0]
   const wrapper = span.create({ from: span.from, to: span.to, activate: () => {}, edit: () => {} }) as unknown as FakeEl
@@ -454,31 +468,25 @@ test('表格 widget：Tab / Shift+Tab / Enter 在格子间走，失焦退出编�
     return prevented
   }
 
-  wrapper.fire('mousedown', { preventDefault: () => {}, target: cells[1] })
-  assert.equal(cells[1].getAttribute('data-editing'), '1')
-
   // Tab 走下一个格
   assert.equal(press(cells[1], 'Tab'), true)
-  assert.equal(cells[1].getAttribute('data-editing'), null)
-  assert.equal(cells[2].getAttribute('data-editing'), '1')
+  assert.equal(cells[2].focused, true)
   // Shift+Tab 回上一个
   press(cells[2], 'Tab', true)
-  assert.equal(cells[1].getAttribute('data-editing'), '1')
+  assert.equal(cells[1].focused, true)
   // Enter 下移一行同列；最后一行留在原地，不往格子里塞换行
   press(cells[1], 'Enter')
-  assert.equal(cells[3].getAttribute('data-editing'), '1')
+  assert.equal(cells[3].focused, true)
   press(cells[3], 'Enter')
-  assert.equal(cells[5].getAttribute('data-editing'), '1')
+  assert.equal(cells[5].focused, true)
   assert.equal(press(cells[5], 'Enter'), true)
-  assert.equal(cells[5].getAttribute('data-editing'), '1')
-  // Tab 越过最后一格：退出编辑，把 Tab 交还浏览器
+  // Tab 越过最后一格：不拦，把 Tab 交还浏览器
   assert.equal(press(cells[5], 'Tab'), false)
-  assert.equal(cells[5].getAttribute('data-editing'), null)
-  // 失焦也退出
-  wrapper.fire('mousedown', { preventDefault: () => {}, target: cells[0] })
-  assert.equal(cells[0].getAttribute('data-editing'), '1')
-  wrapper.fire('focusout', { target: cells[0] })
-  assert.equal(cells[0].getAttribute('data-editing'), null)
+
+  // Esc：交还焦点（blur），空白与标记由失焦处理器收
+  cells[0].focused = true
+  assert.equal(press(cells[0], 'Escape'), true)
+  assert.equal(cells[0].focused, false)
 })
 
 test('表格 widget：update 按新文档刷新内容与区间，编辑中的格子不动', () => {
@@ -524,7 +532,7 @@ test('表格 widget：操作条按整块重写，缩进不进替换区间', () =
   // 鼠标停在第一条数据行的第一格
   wrapper.fire('mousemove', { target: wrapper.all('td')[0] })
   const buttons = wrapper.all('button')
-  assert.deepEqual(buttons.map(el => el.textContent), ['+行', '-行', '+列', '-列', '对齐'])
+  assert.deepEqual(buttons.map(el => el.textContent), ['+行', '-行', '+列', '-列', '对齐', '大小'])
 
   buttons[0].fire('click', { preventDefault: () => {}, stopPropagation: () => {} }) // +行：在当前行后面插一行
   assert.equal(calls.length, 1)
@@ -537,4 +545,95 @@ test('表格 widget：操作条按整块重写，缩进不进替换区间', () =
   assert.equal(linesNext[2], '| 1 | 2 |')
   assert.equal(linesNext[4], '| 3 | 4 |')
   assert.equal((linesNext[3].match(/\|/g) ?? []).length, 3) // 插进来的是同列数的空行
+})
+
+// ---- 尺寸选择器：纯函数 + 浮层接线 ----
+
+test('resizeTable：扩列补空格、缩列从末尾截，表头与分隔行跟着走', () => {
+  const lines = ['| a | b |', '|:--|--:|', '| 1 | 2 |', '| 3 | 4 |']
+  assert.deepEqual(resizeTable(lines, 4, 2), [
+    '| a | b |   |   |',
+    '|:--|--:| --- | --- |',
+    '| 1 | 2 |   |   |',
+    '| 3 | 4 |   |   |',
+  ])
+  assert.deepEqual(resizeTable(lines, 1, 2), [
+    '| a |',
+    '|:--|',
+    '| 1 |',
+    '| 3 |',
+  ])
+})
+
+test('resizeTable：行数在末尾增删，边界截到 1 列 1 行 / 12 列 30 行', () => {
+  const base = ['| a | b |', '|:--|--:|', '| 1 | 2 |']
+  const grown = resizeTable(base, 2, 3)
+  assert.ok(grown)
+  assert.equal(grown.length, 5) // 表头 + 分隔行 + 3 行数据
+  assert.equal(grown[4], '|   |   |')
+  // 行数没变：原样返回
+  assert.deepEqual(resizeTable(base, 2, 1), base)
+  // 0 行 0 列兜到 1 行 1 列
+  assert.deepEqual(resizeTable(base, 0, 0), ['| a |', '|:--|', '| 1 |'])
+  // 超过上限：截到 12 列 30 行数据
+  const huge = resizeTable(base, 99, 99)
+  assert.ok(huge)
+  assert.equal(huge.length, 32)
+  assert.equal((huge[0].match(/\|/g) ?? []).length, 13)
+})
+
+test('表格 widget：大小选择器按矩形重排表格', () => {
+  const lines = ['| a | b |', '|:--|--:|', '| 1 | 2 |', '']
+  const span = scanTable(lines)[0]
+  const calls: Array<[number, number, string]> = []
+  const wrapper = span.create({
+    from: span.from,
+    to: span.to,
+    activate: () => {},
+    edit: (from: number, to: number, text: string) => calls.push([from, to, text]),
+  }) as unknown as FakeEl
+
+  // 点「大小」弹出 8×10 方格，标签先显示当前真实尺寸
+  wrapper.all('button')[5].fire('click', { preventDefault: () => {}, stopPropagation: () => {} })
+  const picker = wrapper.all('div').find(el => el.getAttribute('data-role') === 'size-picker')
+  assert.ok(picker)
+  const squares = picker.all('div').filter(el => el.getAttribute('data-col') !== null)
+  assert.equal(squares.length, 80)
+  const label = picker.all('div').find(el => el.getAttribute('data-role') === 'size-label')
+  assert.equal(label?.textContent, '2 × 1')
+
+  // 划到 3 列 2 行：标签先列后行，点下去按 3×2 重排
+  squares[1 * 8 + 2].fire('mouseenter')
+  assert.equal(label?.textContent, '3 × 2')
+  squares[1 * 8 + 2].fire('click', { preventDefault: () => {}, stopPropagation: () => {} })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0][0], span.from)
+  assert.deepEqual(calls[0][2].split('\n'), [
+    '| a | b |   |',
+    '|:--|--:| --- |',
+    '| 1 | 2 |   |',
+    '|   |   |   |',
+  ])
+})
+
+test('表格 widget：操作条按当前焦点格定位，没有焦点才回落鼠标', () => {
+  const lines = ['| a | b |', '|:--|--:|', '| 1 | 2 |', '| 3 | 4 |', '']
+  const span = scanTable(lines)[0]
+  const calls: Array<[number, number, string]> = []
+  const wrapper = span.create({
+    from: span.from,
+    to: span.to,
+    activate: () => {},
+    edit: (from: number, to: number, text: string) => calls.push([from, to, text]),
+  }) as unknown as FakeEl
+  const cells = wrapper.all('th').concat(wrapper.all('td'))
+
+  // 鼠标停在表头，焦点却在第二行第二格：以焦点为准（插在第二行之后，而非表头之后）
+  wrapper.fire('mousemove', { target: cells[1] })
+  ;(document as unknown as { activeElement: FakeEl | null }).activeElement = cells[3]
+  wrapper.all('button')[0].fire('click', { preventDefault: () => {}, stopPropagation: () => {} })
+  assert.equal(calls.length, 1)
+  const next = calls[0][2].split('\n')
+  assert.equal(next.length, 5)
+  assert.equal(next[3], '|   |   |')
 })

@@ -178,6 +178,14 @@
   /* 指进格子该是 I 形光标，不是箭头 */
   cursor: text;
   user-select: text;
+  /* 自绘光标的定位基准 */
+  position: relative;
+}
+
+/* 正在编辑的格子：垫一层纸色底纹，不描边——描边会挤动行高，整张表会跳 */
+.tp-cell:focus {
+  background: var(--wash);
+  outline: none;
 }
 
 .tp-table-wrap .tp-cell:last-child {
@@ -195,10 +203,42 @@
   white-space: nowrap;
 }
 
-/* 格子里的选区要跟正文同一套颜色：CM 把 .cm-content 内的 ::selection 干成了透明，
-   不显式写回来，选中文字就会掉回浏览器默认的蓝 */
+/* 格子里的选区要跟正文同一套颜色。CM 给 `.cm-content ::selection` 灌了 `!important` 的透明底
+   （它自己画选区层），不带 `!important` 压不过，所以这里必须一路到底。 */
 .cm-content .tp-table-wrap .tp-cell::selection {
-  background: var(--select-focus);
+  background-color: var(--select-focus) !important;
+}
+
+/* 格子里的光标：原生插入符没法做动画，只能藏起来自己画一根。
+   JS 那边把 .tp-caret 摆到选区位置，动画跟正文那根保持同一条曲线。 */
+.tp-cell {
+  caret-color: transparent;
+}
+
+.tp-caret {
+  position: absolute;
+  width: 2px;
+  background: var(--ink);
+  pointer-events: none;
+  animation: tp-cell-caret 0.56s ease-in-out infinite alternate;
+}
+
+@keyframes tp-cell-caret {
+  0%,
+  20% {
+    transform: scaleY(1);
+  }
+
+  80%,
+  100% {
+    transform: scaleY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tp-caret {
+    animation: none;
+  }
 }
 
 /* 正在编辑的格子：垫一层纸色底纹，不描边——描边会挤动行高，整张表会跳 */

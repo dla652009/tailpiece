@@ -190,7 +190,46 @@ export function nextAlign(current: Align): Align {
   return 'left'
 }
 
-/** 工具栏要读的现场：整块行 + 鼠标停在哪一格（row 0 = 表头，1 = 分隔行） */
+/** 重排表格的上限：最多 12 列、30 行数据；至少留 1 列 1 行 */
+export const MAX_TABLE_COLS = 12
+export const MAX_TABLE_ROWS = 30
+
+/**
+ * 把整块表格重排到 cols × rows（rows 指数据行数，表头与分隔行不动）。
+ * 多了在末尾补空行/空格，少了从末尾截；对齐跟着列走：扩列补左对齐，缩列截尾。
+ * 返回 null 表示当前行不构成表格（调用方不该执行）。
+ */
+export function resizeTable(lines: readonly string[], cols: number, rows: number): string[] | null {
+  const header = lines[0]
+  const divider = lines[1]
+  if (!header || !divider)
+    return null
+  if (columnCount(lines) === 0)
+    return null
+
+  const targetCols = Math.max(1, Math.min(MAX_TABLE_COLS, Math.trunc(cols) || 0))
+  const targetRows = Math.max(1, Math.min(MAX_TABLE_ROWS, Math.trunc(rows) || 0))
+
+  const out = lines.map((line, index) => {
+    const parts = splitRow(line)
+    while (parts.segs.length > targetCols)
+      parts.segs.pop()
+    while (parts.segs.length < targetCols)
+      parts.segs.push(index === 1 ? NEW_DIVIDER : EMPTY_CELL)
+    return joinRow(parts)
+  })
+
+  while (out.length - 2 > targetRows)
+    out.pop()
+  const { lead, trail } = splitRow(header)
+  const blank = joinRow({ lead, trail, segs: Array.from({ length: targetCols }).fill(EMPTY_CELL) as string[] })
+  while (out.length - 2 < targetRows)
+    out.push(blank)
+
+  return out
+}
+
+/** 工具栏要读的现场：整块行 + 光标停在哪一格（row 0 = 表头，1 = 分隔行） */
 export interface TableTarget {
   from: number
   to: number
@@ -204,6 +243,142 @@ export interface TableToolbarOptions {
   read: () => TableTarget | null
   /** 整块替换：把 [from, to) 换成新文本 */
   edit: (from: number, to: number, text: string) => void
+}
+
+/** 尺寸选择器的网格：8 列 × 10 行，每格 12px、间距 2px */
+const PICKER_COLS = 8
+const PICKER_ROWS = 10
+const PICKER_CELL = 12
+
+/** 选尺寸要做的事：caller 负责按 pick 的结果重排文档 */
+interface SizePickerOptions {
+  /** 当前表格真实尺寸（可能超过 8×10，标签要如实显示） */
+  current: () => { cols: number, rows: number }
+  pick: (cols: number, rows: number) => void
+}
+
+/**
+ * Typora 式表格尺寸选择器：一个 8×10 的小方格浮层，鼠标划到哪就长到哪，
+ * 点击按矩形重排当前表格；点外部或 Esc 关闭。样式全内联，不依赖样式表。
+ */
+function createSizePicker(options: SizePickerOptions): { picker: HTMLElement, toggle: () => void } {
+  const picker = document.createElement('div')
+  picker.dataset.role = 'size-picker'
+  picker.style.cssText = [
+    'position:absolute',
+    'top:100%',
+    'left:0',
+    'margin-top:0.35em',
+    'padding:0.5em',
+    'display:none',
+    'background:var(--paper)',
+    'border:1px solid var(--rule)',
+    'box-shadow:0 6px 18px rgb(0 0 0 / 0.12)',
+    'z-index:20',
+    'cursor:default',
+  ].join(';')
+
+  const grid = document.createElement('div')
+  grid.style.cssText = `display:grid; grid-template-columns:repeat(${PICKER_COLS}, ${PICKER_CELL}px); gap:2px;`
+  const label = document.createElement('div')
+  label.dataset.role = 'size-label'
+  label.style.cssText = 'margin-top:0.45em; text-align:center; font-size:10px; font-family:var(--font-sans); color:var(--ink-faint);'
+  picker.append(grid, label)
+
+  const squares: HTMLElement[] = []
+  let open = false
+  let hovered: { cols: number, rows: number } | null = null
+  /** 打开时挂的"点外部关闭"摘钩 */
+  let detach: (() => void) | null = null
+
+  const render = (size: { cols: number, rows: number }) => {
+    label.textContent = `${size.cols} × ${size.rows}`
+    for (const square of squares) {
+      const active = Number(square.dataset.col) < size.cols && Number(square.dataset.row) < size.rows
+      square.style.background = active ? 'var(--wash)' : ''
+    }
+  }
+
+  const close = () => {
+    if (!open)
+      return
+    open = false
+    hovered = null
+    picker.style.display = 'none'
+    detach?.()
+    detach = null
+  }
+
+  const openPicker = () => {
+    open = true
+    hovered = null
+    render(options.current())
+    picker.style.display = 'block'
+    if (typeof window === 'undefined')
+      return
+    // 先把这次点击放过去，再挂关闭钩子，否则刚点开就被自己关掉
+    window.setTimeout(() => {
+      if (!open)
+        return
+      const doc = document as unknown as {
+        addEventListener?: (type: string, listener: (event: Event) => void, capture?: boolean) => void
+        removeEventListener?: (type: string, listener: (event: Event) => void, capture?: boolean) => void
+      }
+      const onDown = (event: Event) => {
+        const target = event.target as Node | null
+        if (!target || !picker.contains?.(target))
+          close()
+      }
+      const onKey = (event: Event) => {
+        if ((event as KeyboardEvent).key === 'Escape')
+          close()
+      }
+      doc.addEventListener?.('mousedown', onDown, true)
+      doc.addEventListener?.('keydown', onKey)
+      detach = () => {
+        doc.removeEventListener?.('mousedown', onDown)
+        doc.removeEventListener?.('keydown', onKey)
+      }
+    }, 0)
+  }
+
+  for (let row = 0; row < PICKER_ROWS; row++) {
+    for (let col = 0; col < PICKER_COLS; col++) {
+      const square = document.createElement('div')
+      square.style.cssText = `width:${PICKER_CELL}px; height:${PICKER_CELL}px; border:1px solid var(--rule); box-sizing:border-box; cursor:pointer;`
+      square.dataset.col = String(col)
+      square.dataset.row = String(row)
+      square.addEventListener('mouseenter', () => {
+        // 表格可能比 8×10 还大：标签如实显示实际尺寸，方块只画到网格上限
+        const real = options.current()
+        hovered = { cols: Math.max(real.cols, col + 1), rows: Math.max(real.rows, row + 1) }
+        render(hovered)
+      })
+      square.addEventListener('click', (event) => {
+        event.stopPropagation?.()
+        close()
+        options.pick(col + 1, row + 1)
+      })
+      squares.push(square)
+      grid.append(square)
+    }
+  }
+  grid.addEventListener('mouseleave', () => {
+    if (!open)
+      return
+    hovered = null
+    render(options.current())
+  })
+
+  return {
+    picker,
+    toggle: () => {
+      if (open)
+        close()
+      else
+        openPicker()
+    },
+  }
 }
 
 /** 表头那一行不允许删（删了整个表格结构就散了） */
@@ -233,17 +408,23 @@ export function createTableToolbar(options: TableToolbarOptions): HTMLElement {
     'transition:opacity var(--dur) var(--ease)',
   ].join(';')
 
-  const apply = (op: Parameters<typeof applyTableOp>[1]) => {
+  const commit = (next: string[] | null) => {
     const target = options.read()
-    if (!target)
+    if (!target || !next)
       return
-    const next = applyTableOp(target.lines, op)
-    if (!next || next.join('\n') === target.lines.join('\n'))
+    const text = next.join('\n')
+    if (text === target.lines.join('\n'))
       return
-    options.edit(target.from, target.to, next.join('\n'))
+    options.edit(target.from, target.to, text)
   }
 
-  const add = (label: string, title: string, run: () => void) => {
+  const apply = (op: TableOp) => {
+    const target = options.read()
+    if (target)
+      commit(applyTableOp(target.lines, op))
+  }
+
+  const makeButton = (label: string, title: string, run: () => void) => {
     const button = document.createElement('button')
     button.type = 'button'
     button.textContent = label
@@ -271,7 +452,11 @@ export function createTableToolbar(options: TableToolbarOptions): HTMLElement {
       event.stopPropagation()
       run()
     })
-    bar.append(button)
+    return button
+  }
+
+  const add = (label: string, title: string, run: () => void) => {
+    bar.append(makeButton(label, title, run))
   }
 
   add('+行', '在下方插入一行', () => {
@@ -306,6 +491,25 @@ export function createTableToolbar(options: TableToolbarOptions): HTMLElement {
     const current = parseAlignSegment(divider.segs[target.col] ?? '') ?? null
     apply({ kind: 'alignCol', at: target.col, align: nextAlign(current) })
   })
+
+  // 尺寸选择器：点按钮弹出 8×10 方格，划到哪就长到哪（Typora 同款）
+  const size = createSizePicker({
+    current: () => {
+      const target = options.read()
+      if (!target)
+        return { cols: 2, rows: 2 }
+      return { cols: columnCount(target.lines), rows: Math.max(1, target.lines.length - 2) }
+    },
+    pick: (cols, rows) => {
+      const target = options.read()
+      if (target)
+        commit(resizeTable(target.lines, cols, rows))
+    },
+  })
+  const holder = document.createElement('span')
+  holder.style.cssText = 'position:relative; display:inline-flex'
+  holder.append(makeButton('大小', '调整行数与列数', size.toggle), size.picker)
+  bar.append(holder)
 
   return bar
 }
