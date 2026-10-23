@@ -17,7 +17,6 @@ export const markdownTheme = EditorView.theme({
   '.cm-scroller': {
     fontFamily: 'var(--font-serif)',
     lineHeight: '1.75',
-    scrollbarWidth: 'thin',
   },
   /* 版心：34em 居中，页边自然长在两侧 */
   '.cm-content': {

@@ -81,3 +81,29 @@ button:focus-visible,
     transform: none;
   }
 }
+
+/* 滚动条：页边的一条细线，不是系统控件。
+   只用 ::-webkit-*（WebView2 与 Chromium 预览都是它）；不写 scrollbar-width/color，
+   因为一旦写了标准属性，Chromium 就改回系统画法、忽略下面这些伪元素。 */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* 3px 透明边框 + 背景裁剪：命中区 10px，画出来的只有 4px 宽的一条 */
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 0;
+  background: var(--scroll-thumb);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+  background-clip: padding-box;
+}
