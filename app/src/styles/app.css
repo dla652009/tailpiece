@@ -108,27 +108,24 @@ body {
   z-index: 1;
 }
 
-button {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  border-radius: var(--radius-ctl);
-  transition:
-    background-color var(--dur) var(--ease),
-    color var(--dur) var(--ease),
-    border-color var(--dur) var(--ease);
+/* 基础重置必须进 @layer base：Tailwind v4 的 utilities 住在 @layer utilities 里，
+   而没有层级的规则会**无条件**压过任何层级的规则——`button { background: none; border: 0; padding: 0 }`
+   曾把 shadcn 按钮的 bg-primary / px-4 / h-9 全部抹掉，弹窗里三个按钮看着像三个裸字。 */
+@layer base {
+  button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    border-radius: var(--radius-ctl);
+  }
 }
 
-/* 键盘落点必须看得见：一圈比 1px 更厚、但仍是墨色的环，不做系统蓝 */
-button:focus-visible,
-[tabindex]:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-[data-slot='slider-thumb']:focus-visible {
+/* 键盘落点必须看得见。只管我们自己画的元素（页边刻度这类），
+   shadcn 组件自带 ring 的（按钮、滑杆、选择器、输入框）不在这里叠第二圈。 */
+:where(a, [tabindex]):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

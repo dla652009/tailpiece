@@ -70,13 +70,13 @@ function focusSave(event: Event) {
         </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter class="confirm__actions">
-        <AlertDialogCancel class="confirm__btn" @click="settled = true; emit('cancel')">
+        <AlertDialogCancel class="h-7 border-0 bg-transparent px-3.5 text-xs font-normal text-[var(--ink-soft)] hover:bg-[var(--hover)] hover:text-ink" @click="settled = true; emit('cancel')">
           {{ t('app.unsaved.cancel') }}
         </AlertDialogCancel>
-        <AlertDialogAction class="confirm__btn confirm__btn--danger" @click.prevent="act('discard')">
+        <AlertDialogAction class="h-7 border-0 bg-transparent px-3.5 text-xs font-normal text-[var(--mark)] hover:bg-[color-mix(in_srgb,var(--mark)_12%,transparent)] hover:text-[var(--mark)]" @click.prevent="act('discard')">
           {{ t('app.unsaved.discard') }}
         </AlertDialogAction>
-        <AlertDialogAction ref="saveButton" class="confirm__btn confirm__btn--primary" @click.prevent="act('save')">
+        <AlertDialogAction ref="saveButton" class="h-7 px-3.5 text-xs font-normal" @click.prevent="act('save')">
           {{ t('app.unsaved.save') }}
         </AlertDialogAction>
       </AlertDialogFooter>
@@ -112,64 +112,5 @@ function focusSave(event: Event) {
   justify-content: flex-end;
   gap: 6px;
   padding: 20px 16px 14px;
-}
-
-/* 三档层次：取消=安静、丢弃=说得出后果、保存=实底主按钮。
-   控件必须看得出主次——它们不是正文，克制不等于没有层级。 */
-.confirm :deep(.confirm__btn) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: var(--ctl-h);
-  padding: 0 14px;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--ink-soft);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-ctl);
-  transition:
-    background-color var(--dur) var(--ease),
-    color var(--dur) var(--ease),
-    border-color var(--dur) var(--ease);
-}
-
-.confirm :deep(.confirm__btn:hover) {
-  color: var(--ink);
-  background: var(--hover);
-}
-
-.confirm :deep(.confirm__btn:active) {
-  background: var(--active);
-}
-
-.confirm :deep(.confirm__btn--danger) {
-  color: var(--mark);
-}
-
-.confirm :deep(.confirm__btn--danger:hover) {
-  color: var(--mark);
-  background: color-mix(in srgb, var(--mark) 12%, transparent);
-}
-
-.confirm :deep(.confirm__btn--primary) {
-  color: var(--paper);
-  background: var(--ink);
-  border-color: var(--ink);
-}
-
-.confirm :deep(.confirm__btn--primary:hover) {
-  color: var(--paper);
-  background: color-mix(in srgb, var(--ink) 86%, var(--paper));
-}
-
-.confirm :deep(.confirm__btn--primary:active) {
-  background: color-mix(in srgb, var(--ink) 92%, var(--paper));
-}
-
-.confirm :deep(.confirm__btn:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 </style>

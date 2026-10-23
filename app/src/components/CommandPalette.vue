@@ -225,6 +225,8 @@ function choose(item: PaletteItem) {
   border: 0;
   border-radius: 0;
   outline: none;
+  background: transparent;
+  box-shadow: none;
   color: var(--ink);
   font: 400 14px/1.4 var(--font-sans);
 }
