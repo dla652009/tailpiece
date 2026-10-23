@@ -3,7 +3,8 @@
  *
  * 三条自我约束：
  * 1. 只认「按下与抬起几乎同一点」的左键——拖选文字、拖动滑杆不该开花；
- * 2. 输入区里不开花——正在打字的人不需要额外的东西在眼前动；
+ * 2. 真正的输入控件里不开（`input` / `textarea` / `select`）——敲键盘的地方不添乱；
+ *    文档正文例外：在纸面上点一下也是"手落在纸上"，这里要开；
  * 3. 一屏最多留 8 朵，连点不会堆成一团。
  *
  * 视觉全在 app.css 的 `.tp-bloom` 段里，这里只负责长元素、定位、到点摘除。
@@ -17,7 +18,8 @@ const MAX_ALIVE = 8
 /** 按下与抬起的位移超过这个数（CSS px）就算拖动，不算点击 */
 const DRAG_THRESHOLD = 6
 
-const QUIET = 'input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]'
+/** 真正的输入控件才跳过。文档正文是 contenteditable，但它是"纸面"，点了要开花 */
+const QUIET = 'input, textarea, select'
 
 function bloom(x: number, y: number): void {
   const alive = document.querySelectorAll('.tp-bloom')
