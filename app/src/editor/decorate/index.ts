@@ -72,6 +72,11 @@ export interface DecoratorConfig {
   widgets?: readonly WidgetRule[]
   /** 初始呈现模式；之后用 setViewModeEffect 切换。缺省 follow */
   mode?: ViewMode
+  /**
+   * 块级部件占住的区间（见 blocks.ts）。这些区间内不再产出行内装饰：
+   * 块级 replace 已经把整段替换掉了，里面的 mark 既画不出来，也会和它抢区间。
+   */
+  blockRanges?: (state: EditorState) => readonly { from: number, to: number }[]
 }
 
 interface LineInterval {
@@ -303,7 +308,17 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
         }
       }
 
-      this.snapshot = { spans, widgets }
+      // 块级部件（表格）已经把整段换成 DOM，里面的行内装饰既看不见也会撞区间，一律避开
+      const blocked = config.blockRanges ? config.blockRanges(state) : []
+      if (blocked.length > 0) {
+        this.snapshot = {
+          spans: spans.filter(entry => !inReplaced(blocked, entry.from, entry.to)),
+          widgets: widgets.filter(entry => !inReplaced(blocked, entry.from, entry.to)),
+        }
+      }
+      else {
+        this.snapshot = { spans, widgets }
+      }
       this.compose(state)
 
       metrics.builds++

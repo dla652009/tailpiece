@@ -7,6 +7,7 @@ import { convertFileSrc } from '@tauri-apps/api/core'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { setFocusMode } from '../editor/blocks'
 import { createDecoratorExtension, refreshDecorationsEffect, setViewModeEffect } from '../editor/decorate'
+import { createBlockLayer } from '../editor/decorate/blocks'
 import { inlineSpanRules } from '../editor/decorate/inline'
 import { closeFindCommand, findStatus, openFindCommand, setFindActive, syncFindStatus } from '../editor/find'
 import { collectHeadings } from '../editor/headings'
@@ -70,14 +71,20 @@ function resolveImageSrc(url: string): string {
   return convertFileSrc(`${base}/${rel}`, 'tpimg')
 }
 
+// 块级层：整个编辑器实例共用一份 field，换文档时 state 重建但 field 复用
+const blockLayer = createBlockLayer({ rules: tableWidgetRules })
+
 function buildExtensions(): Extension[] {
   return [
     ...createEditorExtensions(),
-    // 装饰器内核：只扫可见行；块级规则（引用/列表/分割线/任务）→ 行内规则 → 部件（图片/表格）
+    // 块级部件（表格）必须走 StateField + 直值装饰，ViewPlugin 拿到跨行区间会抛 RangeError
+    blockLayer.extension,
+    // 装饰器内核：只扫可见行；块级规则（引用/列表/分割线/任务）→ 行内规则 → 单行部件（图片）
     createDecoratorExtension({
       mode: viewMode.value,
       spans: [...blockSpanRules, ...inlineSpanRules],
-      widgets: [...imageWidgetRules, ...tableWidgetRules],
+      widgets: imageWidgetRules,
+      blockRanges: blockLayer.ranges,
     }),
     // 粘贴图片：落盘到文档同级 assets/ 再插入相对路径；未保存的文档直接放弃
     createImagePasteExtension({ docPath: () => props.path ?? null, notify: props.notify }),
