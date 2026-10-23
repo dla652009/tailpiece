@@ -311,7 +311,7 @@ function choose(item: PaletteItem) {
   bottom: 6px;
   left: 0;
   width: 2px;
-  background: var(--accent);
+  background: var(--brand);
   border-radius: 1px;
 }
 
@@ -324,7 +324,7 @@ function choose(item: PaletteItem) {
 }
 
 .is-hit {
-  color: var(--accent);
+  color: var(--brand);
 }
 
 /* 键帽（快捷键）与说明（目录、第 n 行）共用右侧这一格，但只有前者穿制服 */

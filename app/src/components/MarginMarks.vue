@@ -182,7 +182,7 @@ function pick(tick: Tick) {
 }
 
 .tick:focus-visible {
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--brand);
   outline-offset: 2px;
 }
 

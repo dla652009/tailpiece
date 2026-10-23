@@ -260,7 +260,7 @@ watch(() => findStatus.openCount, focusQuery)
   background: var(--active);
 }
 .findbar :deep(.findbar__btn.is-on) {
-  color: var(--accent);
+  color: var(--brand);
 }
 .findbar :deep(.findbar__btn:focus-visible),
 .findbar :deep(.findbar__input:focus-visible) {

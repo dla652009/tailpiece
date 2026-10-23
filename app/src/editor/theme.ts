@@ -3,7 +3,7 @@ import { EditorView } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 
 /**
- * 视觉全部落在设计令牌上：只用 var(--paper/--ink/--ink-soft/--ink-faint/--rule/--wash/--accent/--mark)。
+ * 视觉全部落在设计令牌上：只用 var(--paper/--ink/--ink-soft/--ink-faint/--rule/--wash/--brand/--mark)。
  * 不写死色值，不用阴影，不用大圆角，过渡 ≤150ms。
  */
 export const markdownTheme = EditorView.theme({
@@ -23,13 +23,13 @@ export const markdownTheme = EditorView.theme({
     maxWidth: 'var(--measure-zh)',
     margin: '0 auto',
     padding: '5vh 0 38vh',
-    caretColor: 'var(--accent)',
+    caretColor: 'var(--brand)',
   },
   '.cm-line': { padding: '0', position: 'relative' },
   /* 光标本体：border-left 三个属性写全（base 主题只给了 1.2px solid black）。minHeight 是保险：
      矩形标记的高度由 CM 按行高打进 style，一旦算成 0，边框再粗也画不出这一道。 */
   '.cm-cursor': {
-    borderLeft: '1.5px solid var(--accent)',
+    borderLeft: '1.5px solid var(--brand)',
     minHeight: '1em',
   },
   /* base 主题里 `.cm-cursor { display: none }` + 聚焦时才 `display: block`。这里把"聚焦就该显示"
@@ -95,9 +95,9 @@ export const markdownTheme = EditorView.theme({
     fontSize: '0.85em',
   },
 
-  /* 查找命中：底纹是 wash，当前命中用 accent 压实 */
+  /* 查找命中：底纹是 wash，当前命中用 --brand 压实 */
   '.cm-find-match': { backgroundColor: 'var(--wash)', borderRadius: '2px' },
-  '.cm-find-current': { backgroundColor: 'var(--accent)', color: 'var(--paper)', borderRadius: '2px' },
+  '.cm-find-current': { backgroundColor: 'var(--brand)', color: 'var(--paper)', borderRadius: '2px' },
 })
 
 export const markdownHighlight = HighlightStyle.define([
@@ -110,7 +110,7 @@ export const markdownHighlight = HighlightStyle.define([
   { tag: tags.strong, fontWeight: '600' },
   { tag: tags.emphasis, fontStyle: 'italic' },
   { tag: tags.strikethrough, textDecoration: 'line-through', color: 'var(--ink-soft)' },
-  { tag: tags.link, color: 'var(--accent)' },
+  { tag: tags.link, color: 'var(--brand)' },
   { tag: tags.url, color: 'var(--ink-faint)' },
   { tag: tags.monospace, fontFamily: 'var(--font-mono)', fontSize: '0.86em', background: 'var(--wash)', borderRadius: '2px' },
   { tag: tags.quote, color: 'var(--ink-soft)' },

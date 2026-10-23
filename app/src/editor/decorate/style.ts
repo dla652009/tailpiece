@@ -28,7 +28,7 @@ export const decoratorTheme = EditorView.theme({
     padding: '0 0.15em',
   },
   '.md-link': {
-    color: 'var(--accent)',
+    color: 'var(--brand)',
     textDecoration: 'underline',
     textDecorationColor: 'var(--rule)',
     cursor: 'pointer',

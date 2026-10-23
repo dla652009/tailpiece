@@ -358,14 +358,14 @@ onMounted(async () => {
 }
 
 .settings__slider :deep([data-slot='slider-range']) {
-  background: var(--accent);
+  background: var(--brand);
   border-radius: 0;
 }
 
 .settings__slider :deep([data-slot='slider-thumb']) {
   width: 13px;
   height: 13px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--brand);
   border-radius: var(--radius-ctl);
   background: var(--paper);
   box-shadow: none;
@@ -374,7 +374,7 @@ onMounted(async () => {
 
 .settings__slider :deep([data-slot='slider-thumb']:hover),
 .settings__slider :deep([data-slot='slider-thumb']:focus-visible) {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent);
   outline: none;
 }
 
@@ -396,7 +396,7 @@ onMounted(async () => {
 }
 
 .settings__switch[data-state='checked'] {
-  background: var(--accent);
+  background: var(--brand);
 }
 
 .settings__switch[data-state='unchecked'] {

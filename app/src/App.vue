@@ -750,7 +750,7 @@ watch(settings, async (value) => {
   color: var(--paper);
 }
 .solid:hover {
-  background: var(--accent);
+  background: var(--brand);
 }
 .empty__keys {
   margin: 22px 0 0;

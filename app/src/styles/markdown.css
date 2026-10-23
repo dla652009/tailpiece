@@ -75,8 +75,8 @@
 }
 
 .md-task-done::before {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--brand);
+  border-color: var(--brand);
 }
 
 .md-task-done {
@@ -204,9 +204,9 @@
 
 /* 链接不设真 href（点了不该在编辑器里跳走），所以指针也别装成可点 */
 .tp-cell a.tp-md-link {
-  color: var(--accent);
+  color: var(--brand);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--accent) 32%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--brand) 32%, transparent);
   text-underline-offset: 2px;
   cursor: default;
 }
@@ -253,13 +253,13 @@
   visibility: hidden;
 }
 
-/* 粗细与颜色对齐正文那根（theme.ts 里是 1.5px + --accent），
+/* 粗细与颜色对齐正文那根（theme.ts 里是 1.5px + --brand），
    半个像素的负边距让它骑在字符边界上，而不是整根挂在右边。 */
 .tp-caret {
   position: absolute;
   width: 1.5px;
   margin-left: -0.75px;
-  background: var(--accent);
+  background: var(--brand);
   pointer-events: none;
   animation: tp-cell-caret 0.56s ease-in-out infinite alternate;
 }

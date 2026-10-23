@@ -138,12 +138,12 @@ const tauri = isTauri()
 }
 
 .actions :deep(.act[aria-pressed='true']) {
-  color: var(--accent);
+  color: var(--brand);
 }
 
 .actions :deep(.act[aria-pressed='true']:hover) {
   background: var(--hover);
-  color: var(--accent);
+  color: var(--brand);
 }
 
 /* 呈现方式：一枚汉字，点一下轮换。它现在也长成控件的样子，否则没人知道它能点 */
