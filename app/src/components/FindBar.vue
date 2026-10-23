@@ -247,22 +247,25 @@ watch(() => findStatus.openCount, focusQuery)
   font-size: 11px;
   font-weight: 400;
   color: var(--ink-faint);
-  border-radius: 0;
+  border-radius: var(--radius-ctl);
   transition:
     color var(--dur) var(--ease),
     background var(--dur) var(--ease);
 }
 .findbar :deep(.findbar__btn:hover) {
   color: var(--ink);
-  background: var(--wash);
+  background: var(--hover);
+}
+.findbar :deep(.findbar__btn:active) {
+  background: var(--active);
 }
 .findbar :deep(.findbar__btn.is-on) {
   color: var(--accent);
 }
 .findbar :deep(.findbar__btn:focus-visible),
 .findbar :deep(.findbar__input:focus-visible) {
-  outline: 1px solid var(--accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 @keyframes findbar-in {
   from {

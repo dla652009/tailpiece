@@ -94,6 +94,30 @@ function searchable(item: PaletteItem): string {
   return item.keywords?.join(' ') ?? ''
 }
 
+const IS_MAC = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)
+/** 空态提示里那枚重开键：mac 是 ⌘K，其余是 Ctrl+K */
+const reopenKey = IS_MAC ? '⌘K' : 'Ctrl+K'
+
+/**
+ * hint 有两种：快捷键（⌘S / Ctrl+Shift+S）与目录、「第 12 行」这类说明。
+ * 只有前者值得做成键帽——判据是「没有空白、且以修饰键开头」，路径和中文说明都过不了。
+ */
+function isShortcut(hint: string): boolean {
+  return !/\s/.test(hint) && (/^[⌘⇧⌥⌃]/.test(hint) || /^(?:Ctrl|Shift|Alt|Cmd|Meta)\+/.test(hint))
+}
+
+/** 键盘走到哪一行，才在那行左缘立一道竖线；指针移入退回纯底纹 */
+const kbNav = ref(false)
+
+function onNavKey(event: KeyboardEvent) {
+  if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End')
+    kbNav.value = true
+}
+
+function onPointerMove() {
+  kbNav.value = false
+}
+
 function close() {
   emit('update:open', false)
   emit('close')
@@ -127,19 +151,24 @@ function choose(item: PaletteItem) {
   <Dialog :open="open" @update:open="onOpenChange">
     <DialogContent
       :show-close-button="false"
-      class="palette top-[15vh] max-h-[60vh] w-[min(30rem,calc(100vw-3rem))] max-w-[30rem] translate-y-0 flex-col gap-0 rounded-none border-rule bg-paper p-0 text-ink shadow-none"
+      class="palette top-[15vh] max-h-[60vh] w-[min(34rem,calc(100vw-3rem))] max-w-[34rem] sm:max-w-[34rem] translate-y-0 flex-col gap-0 rounded-[var(--radius-ctl)] border-[color:var(--line-strong)] bg-paper p-0 text-ink shadow-none"
     >
       <DialogHeader class="sr-only">
         <DialogTitle>{{ t('palette.dialog') }}</DialogTitle>
         <DialogDescription>{{ placeholderText }}</DialogDescription>
       </DialogHeader>
 
-      <Command class="bg-paper text-ink">
+      <Command class="bg-paper text-ink" @keydown="onNavKey" @pointermove="onPointerMove">
         <PaletteBridge @query="value => (query = value)" />
         <CommandInput :placeholder="placeholderText" class="palette__input" />
-        <CommandList class="max-h-[calc(60vh-5rem)] py-1">
+        <CommandList class="max-h-[calc(60vh-6rem)] py-1">
           <CommandEmpty class="palette__empty">
-            {{ t('palette.empty') }}
+            <p class="palette__empty-main">
+              {{ t('palette.empty') }}
+            </p>
+            <p class="palette__empty-hint">
+              {{ t('palette.empty.hint', { key: reopenKey }) }}
+            </p>
           </CommandEmpty>
           <CommandGroup
             v-for="section in sections"
@@ -152,6 +181,7 @@ function choose(item: PaletteItem) {
               :key="item.id"
               :value="item.id"
               class="palette__row"
+              :class="{ 'is-kb': kbNav }"
               @select="choose(item)"
             >
               <span class="palette__label">
@@ -161,13 +191,24 @@ function choose(item: PaletteItem) {
                   :class="{ 'is-hit': seg.hit }"
                 >{{ seg.text }}</span>
               </span>
-              <span v-if="item.hint" class="palette__hint">{{ item.hint }}</span>
+              <kbd v-if="item.hint && isShortcut(item.hint)" class="palette__kbd">{{ item.hint }}</kbd>
+              <span v-else-if="item.hint" class="palette__hint">{{ item.hint }}</span>
               <span v-if="searchable(item)" class="sr-only">{{ searchable(item) }}</span>
             </CommandItem>
           </CommandGroup>
         </CommandList>
         <p class="palette__foot">
-          {{ t('palette.foot') }}
+          <span class="palette__keys">
+            <kbd>↑</kbd><kbd>↓</kbd>
+            <span class="palette__foot-text">{{ t('palette.foot.select') }}</span>
+            <span class="palette__dot">·</span>
+            <kbd>↵</kbd>
+            <span class="palette__foot-text">{{ t('palette.foot.run') }}</span>
+          </span>
+          <span class="palette__keys">
+            <kbd>esc</kbd>
+            <span class="palette__foot-text">{{ t('palette.foot.close') }}</span>
+          </span>
         </p>
       </Command>
     </DialogContent>
@@ -176,56 +217,102 @@ function choose(item: PaletteItem) {
 
 <style scoped>
 /* 只做「这套设计需要、但组件默认没有」的覆盖：底色/边框/圆角/阴影走 class，这里管排版 */
+
+/* 输入区：整个面板顶部就是一条输入线，输入框自己不再画边框，也不再单独发光 */
 .palette__input {
-  height: 2.75rem;
-  padding: 0 1rem;
+  height: 100%;
+  padding: 0;
+  border: 0;
   border-radius: 0;
+  outline: none;
+  color: var(--ink);
   font: 400 14px/1.4 var(--font-sans);
 }
 
+.palette__input::placeholder {
+  color: var(--ink-faint);
+}
+
+.palette__input:focus-visible {
+  outline: none;
+}
+
 .palette :deep([data-slot='command-input-wrapper']) {
-  height: auto;
-  gap: 0.5rem;
-  padding: 4px 0;
+  height: 44px;
+  gap: 8px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--rule);
 }
 
+/* 放大镜只留个影子：它提示「这里能打字」，不是装饰图标 */
 .palette :deep([data-slot='command-input-wrapper'] svg) {
-  margin-left: 1rem;
-  opacity: 0.25;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  opacity: 0.32;
 }
 
 .palette__empty {
-  padding: 22px 16px;
-  color: var(--ink-faint);
-  font: 400 12px/1.4 var(--font-sans);
+  padding: 28px 0;
+  text-align: center;
 }
 
+.palette__empty-main {
+  margin: 0;
+  color: var(--ink-soft);
+  font: 400 13px/1.4 var(--font-sans);
+}
+
+.palette__empty-hint {
+  margin: 6px 0 0;
+  color: var(--ink-faint);
+  font: 400 11px/1.5 var(--font-sans);
+}
+
+/* 分组之间只隔一条线：线是分组的手势，不是装饰 */
 .palette__group + .palette__group {
   border-top: 1px solid var(--rule);
 }
 
 .palette :deep([data-slot='command-group-heading']) {
-  padding: 8px 16px 3px;
+  padding: 8px 14px 4px;
   color: var(--ink-faint);
   font: 400 10px/1.4 var(--font-mono);
   letter-spacing: 0.14em;
 }
 
 .palette__row {
+  position: relative;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 6px 16px;
-  border-radius: 0;
-  color: var(--ink-soft);
+  gap: 10px;
+  height: 32px;
+  margin: 0 6px;
+  padding: 0 8px;
+  border-radius: var(--radius-ctl);
+  color: var(--ink);
   font: 400 13px/1.5 var(--font-sans);
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
+/* hover 与键盘落点用同一层底纹：都是「这一行现在归你」 */
+.palette__row:hover,
 .palette__row[data-highlighted] {
-  background: var(--wash);
+  background: var(--hover);
   color: var(--ink);
+}
+
+/* 键盘走到这行时，左缘再立一道 2px 的墨线：底纹说「可以点」，竖线说「按 Enter 就是它」 */
+.palette__row.is-kb[data-highlighted]::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 2px;
+  background: var(--accent);
+  border-radius: 1px;
 }
 
 .palette__label {
@@ -238,6 +325,14 @@ function choose(item: PaletteItem) {
 
 .is-hit {
   color: var(--accent);
+}
+
+/* 键帽（快捷键）与说明（目录、第 n 行）共用右侧这一格，但只有前者穿制服 */
+.palette__kbd {
+  flex: 0 0 auto;
+  height: 17px;
+  min-width: 17px;
+  padding: 0 4px;
 }
 
 .palette__hint {
@@ -256,11 +351,32 @@ function choose(item: PaletteItem) {
 }
 
 .palette__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin: 0;
-  padding: 6px 16px;
+  padding: 8px 14px;
   border-top: 1px solid var(--rule);
   color: var(--ink-faint);
-  font: 400 10px/1.5 var(--font-mono);
-  letter-spacing: 0.04em;
+  font: 400 11px/1.5 var(--font-sans);
+}
+
+.palette__keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.palette__foot kbd {
+  height: 16px;
+  min-width: 16px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+
+.palette__dot {
+  margin: 0 2px;
 }
 </style>

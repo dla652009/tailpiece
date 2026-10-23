@@ -19,6 +19,17 @@
   --scroll-thumb: rgb(23 25 28 / 14%);
   --scroll-thumb-hover: rgb(23 25 28 / 28%);
 
+  /* 控件层：正文克制，控件必须有「可点」的样子。
+     这一组只给按钮 / 输入框 / 浮层 / 滑杆用，正文排版一律不读。 */
+  --ctl-h: 28px;
+  --ctl-h-sm: 24px;
+  --radius-ctl: 2px; /* 发丝圆角：不是 0，也绝不更大 */
+  --hover: rgb(23 25 28 / 6%); /* 控件 hover 底 */
+  --active: rgb(23 25 28 / 11%); /* 按下 / 选中行 */
+  --line-strong: rgb(23 25 28 / 14%); /* 浮层与分组的分隔线，比 --rule 实一档 */
+  --kbd-bg: rgb(23 25 28 / 5%); /* 快捷键徽标底 */
+  --focus: rgb(38 65 94 / 30%); /* 键盘聚焦环 */
+
   --font-serif: "Source Serif 4", "Noto Serif SC", "Songti SC", serif;
   --font-sans: Inter, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
@@ -61,6 +72,12 @@ body.dark {
   /* 夜墨的滚动条：纸色提亮一点，别用系统那个亮白条 */
   --scroll-thumb: rgb(232 230 225 / 16%);
   --scroll-thumb-hover: rgb(232 230 225 / 32%);
+
+  --hover: rgb(232 230 225 / 7%);
+  --active: rgb(232 230 225 / 13%);
+  --line-strong: rgb(232 230 225 / 16%);
+  --kbd-bg: rgb(232 230 225 / 7%);
+  --focus: rgb(192 150 89 / 34%);
 }
 
 @media (prefers-reduced-motion: reduce) {

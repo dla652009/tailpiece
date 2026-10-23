@@ -2,11 +2,9 @@
 import type { Settings } from '../lib/settings'
 import type { Lang } from '../shared/contracts'
 import { computed, onMounted, ref } from 'vue'
-import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Separator } from '@/components/ui/separator'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { useLang } from '../i18n/vue'
@@ -14,9 +12,9 @@ import { appInfo, isTauri } from '../lib/ipc'
 import { RANGES } from '../lib/settings'
 
 /**
- * 设置面板：外观是居中窄面板（不是侧栏），外壳用 shadcn 的 Dialog——
+ * 设置面板：居中的窄面板（不是侧栏）。外壳用 shadcn 的 Dialog——
  * Esc、遮罩点击、焦点陷阱都由组件负责；内部用 Slider / Switch / Select / Label。
- * 视觉一律服从设计令牌：去阴影、去圆角、纸色底、细线分组。
+ * 视觉走「克制的精致」：发丝圆角、实一档的分隔线、hover/focus 反馈，不要阴影与彩色。
  */
 const props = defineProps<{
   open: boolean
@@ -65,6 +63,12 @@ const delayText = computed(() => {
   return t('set.second', { s: Number((ms / 1000).toFixed(1)) })
 })
 
+// 版本号要单独成芯片：把整句里的 {ver} 拆成前后两段，位置随语言走
+const VER_SLOT = '\u0000'
+const licenseText = computed(() => t('set.license', { ver: VER_SLOT }))
+const licenseBefore = computed(() => licenseText.value.split(VER_SLOT)[0] ?? '')
+const licenseAfter = computed(() => licenseText.value.split(VER_SLOT)[1] ?? '')
+
 onMounted(async () => {
   if (!isTauri())
     return
@@ -81,7 +85,7 @@ onMounted(async () => {
   <Dialog :open="props.open" @update:open="onOpenChange">
     <DialogContent
       :show-close-button="false"
-      class="settings top-[14vh] max-h-[85vh] w-[min(520px,calc(100vw-3rem))] max-w-[520px] translate-y-0 gap-0 overflow-y-auto rounded-none border-rule bg-paper p-0 text-ink shadow-none sm:max-w-[520px]"
+      class="settings top-[14vh] max-h-[85vh] w-[min(520px,calc(100vw-3rem))] max-w-[520px] translate-y-0 gap-0 overflow-y-auto bg-paper p-0 text-ink shadow-none sm:max-w-[520px]"
     >
       <DialogHeader class="head">
         <DialogTitle class="head__title">
@@ -91,9 +95,9 @@ onMounted(async () => {
           {{ t('set.motto') }}
         </DialogDescription>
         <DialogClose as-child>
-          <Button class="head__esc" variant="ghost" size="xs" :aria-label="t('set.close')">
-            Esc
-          </Button>
+          <button type="button" class="head__esc" :aria-label="t('set.close')">
+            <kbd class="ui-kbd">Esc</kbd>
+          </button>
         </DialogClose>
       </DialogHeader>
 
@@ -136,12 +140,13 @@ onMounted(async () => {
 
         <div class="field field--row">
           <div class="field__text">
-            <Label class="field__label">{{ t('set.showTail') }}</Label>
+            <Label class="field__label" for="set-show-tail">{{ t('set.showTail') }}</Label>
             <p class="field__note">
               {{ t('set.showTailNote') }}
             </p>
           </div>
           <Switch
+            id="set-show-tail"
             :model-value="settings.showTail"
             :aria-label="t('set.showTail')"
             class="settings__switch"
@@ -150,8 +155,6 @@ onMounted(async () => {
         </div>
       </section>
 
-      <Separator class="bg-rule" />
-
       <section class="group" aria-labelledby="set-behavior">
         <h3 id="set-behavior" class="group__title">
           {{ t('set.behavior') }}
@@ -159,12 +162,13 @@ onMounted(async () => {
 
         <div class="field field--row">
           <div class="field__text">
-            <Label class="field__label">{{ t('set.autosave') }}</Label>
+            <Label class="field__label" for="set-autosave">{{ t('set.autosave') }}</Label>
             <p class="field__note">
               {{ t('set.autosaveNote') }}
             </p>
           </div>
           <Switch
+            id="set-autosave"
             :model-value="settings.autosave"
             :aria-label="t('set.autosave')"
             class="settings__switch"
@@ -189,12 +193,12 @@ onMounted(async () => {
         </div>
 
         <div class="field field--row">
-          <Label class="field__label">{{ t('set.lang') }}</Label>
+          <Label class="field__label" for="set-lang">{{ t('set.lang') }}</Label>
           <Select :model-value="props.lang" @update:model-value="onLang">
-            <SelectTrigger class="settings__select rounded-none border-rule bg-paper text-ink shadow-none">
+            <SelectTrigger id="set-lang" class="settings__select border-rule bg-paper text-ink shadow-none">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent class="rounded-none border-rule bg-paper text-ink shadow-none">
+            <SelectContent class="settings__select-content border-rule bg-paper text-ink shadow-none">
               <SelectItem value="zh" class="settings__select-item">
                 中文
               </SelectItem>
@@ -206,14 +210,12 @@ onMounted(async () => {
         </div>
       </section>
 
-      <Separator class="bg-rule" />
-
       <section class="group" aria-labelledby="set-about">
         <h3 id="set-about" class="group__title">
           {{ t('set.about') }}
         </h3>
         <p class="about">
-          {{ t('set.license', { ver: version }) }}
+          {{ licenseBefore }}<span class="field__value">{{ version }}</span>{{ licenseAfter }}
         </p>
         <p class="about about--quiet">
           {{ t('set.motto') }}
@@ -228,64 +230,72 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-/* 组件默认的阴影/圆角/字号在这里收掉：面板一律纸上细线，不要浮层感 */
+/* 头部：44px 一道细线，标题回到正文字号，右侧是可点的键帽 */
 .head {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 20px;
+  height: 44px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--rule);
   text-align: left;
 }
 
 .head__title {
   margin: 0;
-  font: 400 11px/1.4 var(--font-mono);
-  letter-spacing: 0.18em;
-  color: var(--ink-soft);
+  font: 500 13px/1.3 var(--font-sans);
+  letter-spacing: 0.02em;
+  color: var(--ink);
 }
 
 .head__esc {
-  height: auto;
-  padding: 1px 6px;
-  border: 1px solid var(--rule);
-  border-radius: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-ctl);
   background: none;
-  color: var(--ink-faint);
-  font: 400 10px/1.5 var(--font-mono);
-  letter-spacing: 0.04em;
-  box-shadow: none;
-  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+  cursor: pointer;
 }
 
-.head__esc:hover {
-  background: none;
+.head__esc .ui-kbd {
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.head__esc:hover .ui-kbd {
+  background: var(--active);
   color: var(--ink);
-  border-color: var(--ink-faint);
 }
 
 .group {
-  padding: 12px 20px 6px;
+  padding: 14px 16px 10px;
+}
+
+/* 组间一条实一档的线：不靠阴影分层 */
+.group + .group {
+  border-top: 1px solid var(--rule);
 }
 
 .group__title {
-  margin: 0 0 4px;
-  font: 400 10px/1.4 var(--font-mono);
-  letter-spacing: 0.14em;
+  margin: 0 0 10px;
+  font: 400 11px/1.4 var(--font-mono);
+  letter-spacing: 0.1em;
   color: var(--ink-faint);
 }
 
 .field {
-  padding: 8px 0;
+  display: grid;
+  gap: 6px;
+  padding: 3px 0;
 }
 
 .field__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 6px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 22px;
 }
 
 .field__label {
@@ -293,11 +303,16 @@ onMounted(async () => {
   color: var(--ink);
 }
 
+/* 数值是一枚压进纸里的芯片，不是灰字 */
 .field__value {
-  flex: none;
-  color: var(--ink-faint);
+  justify-self: end;
+  padding: 1px 6px;
+  border-radius: var(--radius-ctl);
+  background: var(--kbd-bg);
+  color: var(--ink-soft);
   font: 400 11px/1.5 var(--font-mono);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .field__note {
@@ -307,10 +322,9 @@ onMounted(async () => {
 }
 
 .field--row {
-  display: flex;
+  grid-template-columns: 1fr auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  min-height: 36px;
 }
 
 /* 关掉自动保存后，间隔那一行整块变灰、不吃点击 */
@@ -320,21 +334,25 @@ onMounted(async () => {
 }
 
 .field__head--right {
-  justify-content: flex-end;
+  grid-template-columns: 1fr;
+  justify-items: end;
 }
 
 .field__text {
-  flex: 1 1 auto;
   min-width: 0;
 }
 
-/* Slider：轨道一条细线、填充用强调色、滑块方形无阴影 */
+/* Slider：3px 轨道、方头滑块；hover / 键盘落点给一圈很淡的强调色 */
 .settings__slider {
-  padding: 6px 0;
+  padding: 8px 0;
+}
+
+.settings__slider[data-disabled] {
+  opacity: 1;
 }
 
 .settings__slider :deep([data-slot='slider-track']) {
-  height: 2px;
+  height: 3px;
   background: var(--rule);
   border-radius: 0;
 }
@@ -345,29 +363,36 @@ onMounted(async () => {
 }
 
 .settings__slider :deep([data-slot='slider-thumb']) {
-  width: 9px;
-  height: 9px;
+  width: 13px;
+  height: 13px;
   border: 1px solid var(--accent);
+  border-radius: var(--radius-ctl);
   background: var(--paper);
-  border-radius: 0;
   box-shadow: none;
+  cursor: grab;
 }
 
 .settings__slider :deep([data-slot='slider-thumb']:hover),
 .settings__slider :deep([data-slot='slider-thumb']:focus-visible) {
-  box-shadow: none;
-  outline: 1px solid var(--accent);
-  outline-offset: 2px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  outline: none;
 }
 
-/* Switch：方形滑块，选中态用强调色，未选中用细线色 */
+.settings__slider :deep([data-slot='slider-thumb']:active) {
+  cursor: grabbing;
+}
+
+/* Switch：36×20 的小槽，滑块 14 方，左右各留 3px——位移 16px 正好走到另一端 */
 .settings__switch {
-  width: 30px;
-  height: 16px;
+  width: 36px;
+  height: 20px;
+  padding: 0 3px;
   border: 0;
-  border-radius: 0;
+  border-radius: 3px;
   background: var(--rule);
   box-shadow: none;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease);
 }
 
 .settings__switch[data-state='checked'] {
@@ -378,52 +403,64 @@ onMounted(async () => {
   background: var(--rule);
 }
 
+.settings__switch:hover[data-state='unchecked'] {
+  background: var(--line-strong);
+}
+
 .settings__switch :deep([data-slot='switch-thumb']) {
-  width: 12px;
-  height: 12px;
-  border-radius: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-ctl);
   background: var(--paper);
   box-shadow: none;
 }
 
-/* 轨道 30px、滑块 12px，留在两端各 2px；移动量写 translate 而不是 transform */
+/* Tailwind v4 的位移是 translate 属性，写 transform 会和默认值叠加 */
 .settings__switch :deep([data-slot='switch-thumb'][data-state='checked']) {
   translate: 16px 0;
 }
 
-/* Select：触发器 12px / 28px 高，下拉去圆角 */
+/* Select：28px 触发器、发丝边框，hover 才浮起来一层 */
 .settings__select {
-  height: 28px;
+  height: var(--ctl-h);
+  min-width: 104px;
   padding: 0 8px;
-  gap: 6px;
+  border-radius: var(--radius-ctl);
   font: 400 12px/1.5 var(--font-sans);
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.settings__select:hover {
+  background: var(--hover);
 }
 
 .settings__select :deep(svg) {
-  opacity: 0.35;
+  opacity: 0.4;
+}
+
+.settings__select-content {
+  border-radius: var(--radius-ctl);
 }
 
 .settings__select-item {
   padding: 4px 20px 4px 8px;
-  border-radius: 0;
+  border-radius: var(--radius-ctl);
   font: 400 12px/1.6 var(--font-sans);
 }
 
 .about {
-  margin: 8px 0 0;
-  color: var(--ink-soft);
-  font: 400 12px/1.6 var(--font-sans);
+  margin: 6px 0 0;
+  color: var(--ink-faint);
+  font: 400 11px/1.6 var(--font-sans);
 }
 
 .about--quiet {
   margin-top: 4px;
-  color: var(--ink-faint);
-  font-size: 11px;
 }
 
 .foot {
   margin: 0;
-  padding: 8px 20px;
+  padding: 8px 16px;
   border-top: 1px solid var(--rule);
   color: var(--ink-faint);
   font: 400 10px/1.5 var(--font-mono);

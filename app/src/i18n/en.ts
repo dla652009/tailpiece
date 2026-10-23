@@ -34,10 +34,13 @@ const en: Record<keyof typeof zhDict, string> = {
   'palette.list': 'Results',
   'palette.placeholder': 'Type a command, file name or heading…',
   'palette.empty': 'No matches',
+  'palette.empty.hint': 'Try another word, or press {key} to run a command.',
   'palette.group.command': 'Commands',
   'palette.group.file': 'Files',
   'palette.group.heading': 'Headings',
-  'palette.foot': '↑↓ select · ⏎ run · Esc close',
+  'palette.foot.select': 'select',
+  'palette.foot.run': 'run',
+  'palette.foot.close': 'close',
 
   // 查找替换
   'find.region': 'Find and replace',

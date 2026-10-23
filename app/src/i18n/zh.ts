@@ -32,10 +32,13 @@ export default {
   'palette.list': '候选',
   'palette.placeholder': '输入命令、文件名或标题…',
   'palette.empty': '没有匹配',
+  'palette.empty.hint': '换个词，或按 {key} 直接执行命令',
   'palette.group.command': '命令',
   'palette.group.file': '文件',
   'palette.group.heading': '标题',
-  'palette.foot': '↑↓ 选择 · ⏎ 执行 · Esc 关闭',
+  'palette.foot.select': '选择',
+  'palette.foot.run': '执行',
+  'palette.foot.close': '关闭',
 
   // 查找替换
   'find.region': '查找替换',

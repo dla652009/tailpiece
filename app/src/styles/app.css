@@ -8,7 +8,7 @@
    刻意的映射（不是照抄它的默认值）：
    - card / popover 都用 --paper：设计上只有一种表面色，浮层靠细线与留白分层，不靠第二层底色
    - accent 用 --wash：它的 accent 是 hover 底纹，不是我们产品语汇里的「铁胆墨蓝」
-   - radius 全 0：圆角是这套设计里最先被删掉的东西 */
+   - radius 用发丝圆角 2px：控件需要一点"摸得着"的边，但绝不做大圆角 */
 :root {
   --background: var(--paper);
   --foreground: var(--ink);
@@ -28,8 +28,8 @@
   --destructive-foreground: var(--paper);
   --border: var(--rule);
   --input: var(--rule);
-  --ring: var(--accent);
-  --radius: 0;
+  --ring: var(--focus);
+  --radius: var(--radius-ctl);
 }
 
 @theme {
@@ -62,10 +62,10 @@
   --font-serif: var(--font-serif);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
-  --radius-sm: 0;
-  --radius-md: 0;
-  --radius-lg: 0;
-  --radius-xl: 0;
+  --radius-sm: var(--radius-ctl);
+  --radius-md: var(--radius-ctl);
+  --radius-lg: var(--radius-ctl);
+  --radius-xl: var(--radius-ctl);
 }
 
 html,
@@ -115,12 +115,41 @@ button {
   border: 0;
   padding: 0;
   cursor: pointer;
+  border-radius: var(--radius-ctl);
+  transition:
+    background-color var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
 }
 
+/* 键盘落点必须看得见：一圈比 1px 更厚、但仍是墨色的环，不做系统蓝 */
 button:focus-visible,
-[tabindex]:focus-visible {
-  outline: 1px solid var(--accent);
+[tabindex]:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[data-slot='slider-thumb']:focus-visible {
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* 快捷键徽标：一枚压进纸里的键帽，不是系统 <kbd> 的立体块 */
+kbd,
+.ui-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-ctl);
+  background: var(--kbd-bg);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.02em;
 }
 
 /* 入场只有一次：打开文档时淡入上浮 6px */
@@ -169,12 +198,13 @@ button:focus-visible,
 }
 
 /* shadcn 浮层的统一改法：遮罩用纸色（不用黑纱，夜墨下黑纱会把纸压成煤），
-   面板一律去阴影、去圆角——这两样是这套设计明确不要的 */
+   面板一律去阴影、发丝圆角——阴影是这套设计明确不要的，浮层靠"实一档的线"分层 */
 [data-slot='dialog-overlay'] {
   background: color-mix(in srgb, var(--paper) 45%, transparent);
 }
 
 [data-slot='dialog-content'] {
   box-shadow: none;
-  border-radius: 0;
+  border-radius: var(--radius-ctl);
+  border-color: var(--line-strong);
 }

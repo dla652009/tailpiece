@@ -120,45 +120,70 @@ const tauri = isTauri()
   align-items: center;
   gap: 2px;
 }
-/* 标题栏里的动作按钮只是「一行字」：高度、内边距、字号全部压回原本的 32px 条 */
+/* 标题栏里的动作按钮仍是「一行字」，但现在摸得着：给足高、给底纹、给反馈 */
 .actions :deep(.act),
 .actions :deep(.win) {
-  height: auto;
-  padding: 3px 8px;
-  font-size: 11px;
+  height: var(--ctl-h-sm);
+  padding: 0 8px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--ink-faint);
-  border-radius: 0;
+  border-radius: var(--radius-ctl);
 }
+
+.actions :deep(.act:hover),
+.actions :deep(.win:hover) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.actions :deep(.act:active),
+.actions :deep(.win:active) {
+  background: var(--active);
+}
+
 .actions :deep(.act[aria-pressed='true']) {
   color: var(--accent);
 }
-/* 呈现方式状态灯：一枚汉字，点一下轮换；hover 只变墨色，不加底纹（它不是动作，是状态） */
+
+.actions :deep(.act[aria-pressed='true']:hover) {
+  background: var(--hover);
+  color: var(--accent);
+}
+
+/* 呈现方式：一枚汉字，点一下轮换。它现在也长成控件的样子，否则没人知道它能点 */
 .actions :deep(.mode) {
-  height: auto;
-  min-width: 22px;
-  padding: 3px 4px;
-  color: var(--ink-faint);
+  height: var(--ctl-h-sm);
+  min-width: 26px;
+  padding: 0 6px;
+  color: var(--ink-soft);
   font-size: 12px;
   font-weight: 400;
   line-height: 1;
   letter-spacing: 0.02em;
-  border-radius: 0;
+  border-radius: var(--radius-ctl);
 }
+
 .actions :deep(.mode:hover) {
   color: var(--ink);
-  background: transparent;
+  background: var(--hover);
 }
-.win {
-  width: 30px;
+
+/* 窗口按钮：三枚等宽的方块，hover 才有底——它们不该比正文抢眼 */
+.actions :deep(.win) {
+  width: 32px;
+  padding: 0;
   text-align: center;
 }
+
 .actions :deep(.win--close:hover) {
+  background: color-mix(in srgb, var(--mark) 14%, transparent);
   color: var(--mark);
 }
+
 .sep {
   width: 1px;
-  height: 12px;
+  height: 14px;
   background: var(--rule);
   margin: 0 6px;
 }
