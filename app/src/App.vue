@@ -160,9 +160,60 @@ function newDoc() {
 
 // —— 视图 ——
 
-function toggleDark() {
-  dark.value = !dark.value
-  document.body.classList.toggle('dark', dark.value)
+/**
+ * 主题切换：新主题以水波形式从点击处漫开。
+ * 用 View Transitions 拍一张旧画面盖在上面，再用 clip-path 圆形裁出新主题；
+ * 不支持（或用户要求减少动效）时直接换，不硬造动画。
+ * 注意：快照在 top layer，任何 z-index 的 DOM 装饰都会被压在下面，所以不加额外的涟漪边。
+ */
+let switchingTheme = false
+
+function toggleDark(point?: { x: number, y: number }) {
+  const next = !dark.value
+  const apply = () => {
+    dark.value = next
+    document.body.classList.toggle('dark', next)
+  }
+
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const start = (document as Document & {
+    startViewTransition?: (update: () => void) => { ready: Promise<void> }
+  }).startViewTransition
+
+  if (reduced || !start || switchingTheme) {
+    apply()
+    return
+  }
+
+  const x = point?.x ?? window.innerWidth - 56
+  const y = point?.y ?? 16
+  // 半径取到最远的角，保证波浪能盖满整屏
+  const radius = Math.hypot(
+    Math.max(x, window.innerWidth - x),
+    Math.max(y, window.innerHeight - y),
+  )
+
+  switchingTheme = true
+  const view = start.call(document, apply)
+  view.ready
+    .then(async () => {
+      const wave = document.documentElement.animate(
+        [
+          { clipPath: `circle(0px at ${x}px ${y}px)` },
+          { clipPath: `circle(${radius}px at ${x}px ${y}px)` },
+        ],
+        {
+          duration: 620,
+          easing: 'cubic-bezier(.16, .68, .2, 1)',
+          pseudoElement: '::view-transition-new(root)',
+        },
+      )
+      await wave.finished
+    })
+    .catch(() => {})
+    .finally(() => {
+      switchingTheme = false
+    })
 }
 
 function toggleFocus() {

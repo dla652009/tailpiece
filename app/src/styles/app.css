@@ -29,9 +29,7 @@ body {
   font-size: 12px;
   -webkit-font-smoothing: antialiased;
   font-variant-numeric: tabular-nums;
-  transition:
-    background var(--dur) var(--ease),
-    color var(--dur) var(--ease);
+  /* 主题切换交给水波动效：150ms 的背景过渡会抢在快照前面，让新画面拍到半旧的底色 */
 }
 
 *,
@@ -43,6 +41,18 @@ body {
 /* 输入框里的原生选中：跟正文同一个墨色，别让浏览器默认的蓝跳出来 */
 ::selection {
   background: var(--select-focus);
+}
+
+/* 主题切换：旧画面原地不动，新主题像水波一样从按钮那一圈漫出去。
+   这是全站唯一一处超过 150ms 的动效——它是一次性事件，不是交互反馈。 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  z-index: 1;
 }
 
 button {

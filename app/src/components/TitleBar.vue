@@ -10,7 +10,18 @@ const props = defineProps<{
   dark: boolean
   viewMode: ViewMode
 }>()
-const emit = defineEmits<{ toggleFocus: [], toggleDark: [], openRecent: [], cycleViewMode: [] }>()
+const emit = defineEmits<{
+  toggleFocus: []
+  toggleDark: [point: { x: number, y: number }]
+  openRecent: []
+  cycleViewMode: []
+}>()
+
+/** 主题切换的水波从这枚按钮长出去，所以把按钮中心交出去 */
+function toggleTheme(event: MouseEvent) {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  emit('toggleDark', { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+}
 
 /** 正文露多少只用一个汉字表达，悬停给全称——不做菜单、不做分段控件 */
 const MODE_GLYPH: Record<ViewMode, string> = { follow: '跟', rendered: '渲', source: '源' }
@@ -48,7 +59,7 @@ const tauri = isTauri()
       <button class="act" :aria-pressed="focus" title="专注模式" @click="emit('toggleFocus')">
         {{ focus ? "退出专注" : "专注" }}
       </button>
-      <button class="act" :aria-pressed="dark" title="夜墨主题" @click="emit('toggleDark')">
+      <button class="act" :aria-pressed="dark" title="夜墨主题" @click="toggleTheme">
         {{ dark ? "纸" : "夜墨" }}
       </button>
       <template v-if="tauri">

@@ -642,6 +642,17 @@ interface Settings {
 - 中文字体分包走非阻塞加载，**不进主 bundle**（曾把 FCP 从 0.2s 拖到 8s）。
 - **刻意不用暖米色纸底**（`#F4F1EA` 那一路）。那是"有书感"最省力也最泛滥的做法；纸感交给排版（行宽、行高、衬线、细线），底色保持接近中性的纸白——长时间盯着屏幕写字，这也是更不累的选择。
 
+### 8.2.1 动效
+
+- 一切交互反馈 ≤ 150ms，曲线 `cubic-bezier(.2,0,0,1)`。
+- **唯一例外：主题切换**。它是一次性事件、涉及整屏换色，用 View Transitions 做圆形展开：从点击处（标题栏那枚「纸/夜墨」按钮）起波，半径取到最远的角，620ms、`cubic-bezier(.16,.68,.2,1)`（先快后缓，像水铺开）。
+- 实现要点：
+  - `document.startViewTransition(apply)` 拍旧画面，`::view-transition-new(root)` 上跑 `clip-path: circle()`。
+  - 必须同时关掉 `::view-transition-old/new` 的默认交叉淡入（`animation: none; mix-blend-mode: normal`），否则圆边是灰的。
+  - `body` 上不要留 150ms 的背景过渡，否则快照会拍到半旧底色。
+  - 快照在 top layer，任何 `z-index` 的 DOM 装饰都会被压在下面，**不要试图叠一圈涟漪边**。
+  - `prefers-reduced-motion` 或不支持 View Transitions 时直接换色，不伪造动画。
+
 ### 8.3 组件使用清单
 
 | 位置 | 做法 |
