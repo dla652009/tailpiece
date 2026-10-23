@@ -2,6 +2,7 @@ import type { EditorState, Extension, Range } from '@codemirror/state'
 import type { DecorationSet, EditorView } from '@codemirror/view'
 import type { ViewMode } from '../../shared/contracts'
 import type { Row, ScanContext, WidgetRule, WidgetSpan } from './types'
+import { foldedRanges, foldEffect, unfoldEffect } from '@codemirror/language'
 import { StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView as EditorViewApi, WidgetType } from '@codemirror/view'
 
@@ -128,6 +129,12 @@ function scanBlocks(state: EditorState, rules: readonly WidgetRule[], maxLines: 
   if (state.doc.lines === 0 || state.doc.lines > maxLines)
     return []
   const rows = docRows(state)
+  // 折起来的节里的表格/代码块不再产出部件：那段文本已经被替换掉了，
+  // 再给它造一个 widget 既占内存，也可能因为区间超出可见范围而算错位置
+  const folds: BlockRange[] = []
+  foldedRanges(state).between(0, state.doc.length, (from, to) => {
+    folds.push({ from, to })
+  })
   // 块级层在文档层面扫描，拿不到视口也拿不到围栏信息；
   // 表格规则自己会避开围栏内的行，这里给个恒 false 的钩子满足契约
   const context: ScanContext & { isFenced: (pos: number) => boolean } = {
@@ -141,6 +148,8 @@ function scanBlocks(state: EditorState, rules: readonly WidgetRule[], maxLines: 
         continue
       // 只接管跨行部件；单行部件（图片）留给 ViewPlugin，它能看到视口
       if (state.doc.lineAt(span.from).to >= span.to)
+        continue
+      if (folds.some(fold => fold.from <= span.to && fold.to >= span.from))
         continue
       entries.push({ from: span.from, to: span.to, span })
     }
@@ -191,8 +200,10 @@ export function createBlockLayer(options: BlockLayerOptions): BlockLayer {
       const head = tr.state.selection.main.head
       const modeEffect = tr.effects.find(effect => effect.is(setBlockModeEffect))
       const mode = modeEffect ? modeEffect.value : value.mode
+      // 折叠会藏掉整段文本，藏在里面的表格/代码块要跟着撤掉，所以也算「重扫」
+      const foldChanged = tr.effects.some(effect => effect.is(foldEffect) || effect.is(unfoldEffect))
 
-      if (modeEffect || tr.docChanged) {
+      if (modeEffect || tr.docChanged || foldChanged) {
         const entries = scanBlocks(tr.state, rules, maxLines)
         const active = effectiveActive(entries, head, mode)
         return { ...build(entries, active, mode), entries, active, mode }

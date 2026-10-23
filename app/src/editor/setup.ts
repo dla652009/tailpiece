@@ -5,6 +5,7 @@ import { bracketMatching, syntaxHighlighting } from '@codemirror/language'
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightSpecialChars, keymap, rectangularSelection } from '@codemirror/view'
 import { focusDecorations, focusMode } from './blocks'
 import { escapeFind, findExtension, openFindCommand, stepNext, stepPrevious } from './find'
+import { headingFolding, toggleFoldAtCursor, unfoldAll } from './fold'
 import { marginNumbers } from './gutter'
 import { markdownKeymap } from './keymap'
 import { markdownHighlight, markdownTheme } from './theme'
@@ -23,6 +24,7 @@ export function createEditorExtensions(): Extension[] {
     markdown(),
     syntaxHighlighting(markdownHighlight),
     markdownTheme,
+    headingFolding(),
     focusMode,
     focusDecorations,
     marginNumbers,
@@ -35,6 +37,9 @@ export function createEditorExtensions(): Extension[] {
       { key: 'Mod-g', run: stepNext, preventDefault: true },
       { key: 'Shift-Mod-g', run: stepPrevious, preventDefault: true },
       { key: 'Escape', run: escapeFind },
+      // 折叠：Shift-Mod-[ 开合当前标题，Shift-Mod-] 全部展开
+      { key: 'Shift-Mod-[', run: toggleFoldAtCursor, preventDefault: true },
+      { key: 'Shift-Mod-]', run: unfoldAll, preventDefault: true },
       ...defaultKeymap,
       ...markdownKeymap,
       indentWithTab,

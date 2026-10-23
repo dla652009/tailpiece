@@ -65,6 +65,36 @@ export const markdownTheme = EditorView.theme({
   },
   '.cm-margin-num:hover': { opacity: '1' },
 
+  /* 页边折叠三角：标题行才有，位置比行号更贴近正文，因为它伸向标题自己 */
+  '.cm-fold-mark': {
+    position: 'absolute',
+    left: '-1.9em',
+    top: '0.05em',
+    width: '1.2em',
+    textAlign: 'center',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '9px',
+    lineHeight: '1.75',
+    color: 'var(--ink-faint)',
+    opacity: '0.3',
+    cursor: 'pointer',
+    userSelect: 'none',
+    transition: 'opacity var(--dur) var(--ease), color var(--dur) var(--ease)',
+  },
+  '.cm-fold-mark:hover': { opacity: '1', color: 'var(--ink)' },
+  '.cm-fold-mark.is-folded': { opacity: '0.55' },
+
+  /* 折叠后的占位符：不给底色，只当一个安静的省略号 */
+  '.cm-foldPlaceholder': {
+    margin: '0 0.2em',
+    padding: '0 0.2em',
+    color: 'var(--ink-faint)',
+    backgroundColor: 'transparent',
+    border: 'none',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '0.85em',
+  },
+
   /* 专注模式：非当前块压暗，不隐藏 */
   '.cm-block-faded': {
     opacity: '0.33',
