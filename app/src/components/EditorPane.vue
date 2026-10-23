@@ -151,7 +151,26 @@ onMounted(() => {
   emit('ready')
   headingsList.value = headingsNow()
   emit('headings', headingsList.value)
+  window.setTimeout(probeCaret, 900)
 })
+
+/* 临时诊断（定位完就删）：光标看不见时把实测原因冒到错误条，省得让用户开 DevTools。 */
+function probeCaret() {
+  if (!view.value?.hasFocus)
+    return
+  const el = view.value.dom.querySelector<HTMLElement>('.cm-cursor')
+  if (!el) {
+    props.notify?.('光标诊断：DOM 里没有 .cm-cursor')
+    return
+  }
+  const cs = getComputedStyle(el)
+  const rect = el.getBoundingClientRect()
+  if (cs.display === 'none' || cs.visibility === 'hidden' || rect.height < 2 || rect.width < 0.5) {
+    props.notify?.(
+      `光标诊断：display=${cs.display} visibility=${cs.visibility} 尺寸=${rect.width.toFixed(1)}×${rect.height.toFixed(1)} 左边框=${cs.borderLeftWidth}/${cs.borderLeftStyle}/${cs.borderLeftColor} 透明度=${cs.opacity}`,
+    )
+  }
+}
 
 watch(
   () => props.doc,

@@ -32,20 +32,10 @@ export const markdownTheme = EditorView.theme({
     borderLeft: '1.5px solid var(--accent)',
     minHeight: '1em',
   },
-  /* 光标不硬闪：关掉 base 主题那条 steps(1) 的整层闪烁（CM 会把 animation-name 写成行内样式
-     来重启动画，所以这里必须 !important），改成每根光标自己竖向收缩/展开，形似 VSCode 的 expand。
-     "收"的那一帧不给 0：窗口失焦时 WebView2 会把动画冻在某一帧，冻在 scaleY(0) 上就等于光标凭空没了，
-     留 0.12 的道子，观感一致但永远不会彻底消失。 */
-  '&.cm-focused > .cm-scroller > .cm-cursorLayer': { animationName: 'none !important' },
   /* base 主题里 `.cm-cursor { display: none }` + 聚焦时才 `display: block`。这里把"聚焦就该显示"
-     再说一遍：哪天 Tailwind preflight 或别的样式把那条链子打断，光标也不会整根消失。 */
+     再说一遍：哪天别的样式把那条链子打断，光标也不会整根消失。 */
   '&.cm-focused > .cm-scroller > .cm-cursorLayer .cm-cursor': {
-    animation: 'tp-caret-expand 0.56s ease-in-out infinite alternate',
     display: 'block',
-  },
-  '@keyframes tp-caret-expand': {
-    '0%, 20%': { transform: 'scaleY(1)' },
-    '80%, 100%': { transform: 'scaleY(0.12)' },
   },
   /* 选中：CM 的 base 主题把底色写死在
      `&light.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground`（淡紫 #d7d4f0），
