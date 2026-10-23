@@ -102,6 +102,7 @@ interface WidgetEntry extends Entry {
 interface Snapshot {
   spans: SpanEntry[]
   widgets: WidgetEntry[]
+  lines: SpanEntry[]
 }
 
 /** 解析 className：抽出 md-url:<encoded> 转 title，其余保留为 class */
@@ -228,6 +229,15 @@ function inReplaced(replaced: readonly LineInterval[], from: number, to: number)
   return false
 }
 
+/** 整段都被替换掉了才算「彻底看不见」；只压到一半的 style 要留着 */
+function fullyReplaced(replaced: readonly LineInterval[], from: number, to: number): boolean {
+  for (const item of replaced) {
+    if (item.from <= from && item.to >= to)
+      return true
+  }
+  return false
+}
+
 export function createDecoratorExtension(config: DecoratorConfig = {}): Extension {
   const spanRules = config.spans ?? []
   const widgetRules = config.widgets ?? []
@@ -291,8 +301,15 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
       }
 
       const spans: SpanEntry[] = []
+      const lines: SpanEntry[] = []
       for (const rule of spanRules) {
         for (const span of rule.scan(scanContext)) {
+          if (span.kind === 'line') {
+            const entry = this.measureLine(state, span)
+            if (entry)
+              lines.push({ ...entry, span })
+            continue
+          }
           const entry = this.measure(state, span)
           if (entry)
             spans.push({ ...entry, span })
@@ -314,10 +331,11 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
         this.snapshot = {
           spans: spans.filter(entry => !inReplaced(blocked, entry.from, entry.to)),
           widgets: widgets.filter(entry => !inReplaced(blocked, entry.from, entry.to)),
+          lines: lines.filter(entry => !inReplaced(blocked, entry.from, entry.to)),
         }
       }
       else {
-        this.snapshot = { spans, widgets }
+        this.snapshot = { spans, widgets, lines }
       }
       this.compose(state)
 
@@ -346,6 +364,14 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
         fromLine: state.doc.lineAt(span.from).number,
         toLine: state.doc.lineAt(span.to).number,
       }
+    }
+
+    /** 行装饰：CM 要求落在行首，`to` 一律收成 `from` */
+    private measureLine<T extends { from: number, to: number }>(state: EditorState, span: T): (T & Entry) | null {
+      if (span.from < 0 || span.from > state.doc.length)
+        return null
+      const line = state.doc.lineAt(span.from)
+      return { ...span, from: line.from, to: line.from, fromLine: line.number, toLine: line.number }
     }
 
     private compose(state: EditorState): void {
@@ -393,7 +419,8 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
         replaced.push({ from: candidate.from, to: candidate.to })
       }
 
-      // 再贴 style：不跨过任何被藏/被替的区间
+      // 再贴 style：整行 style（列表/任务）常与被藏的 marker 重叠，
+      // 只有整条都被替换掉才丢——否则渲染态会连方框、缩进一起没（B-223）
       let styleCount = 0
       for (const entry of snapshot.spans) {
         if (entry.span.kind !== 'style')
@@ -401,7 +428,7 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
         const parsed = parseClassName(entry.span.className)
         if (!parsed.classes && parsed.title === undefined)
           continue
-        if (inReplaced(replaced, entry.from, entry.to))
+        if (fullyReplaced(replaced, entry.from, entry.to))
           continue
         const decoration = Decoration.mark({
           class: parsed.classes || undefined,
@@ -411,9 +438,22 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
         styleCount++
       }
 
+      // 行装饰贴在 .cm-line 上：整行被替换（只有 > 的空引用行）也照样有线、有行高
+      let lineCount = 0
+      for (const entry of snapshot.lines) {
+        const parsed = parseClassName(entry.span.className)
+        if (!parsed.classes && parsed.title === undefined)
+          continue
+        marks.push(Decoration.line({
+          class: parsed.classes || undefined,
+          attributes: parsed.title === undefined ? undefined : { title: parsed.title },
+        }).range(entry.from))
+        lineCount++
+      }
+
       this.decorations = Decoration.set(marks, true)
       this.atomic = Decoration.set(atomics, true)
-      metrics.markers = replaced.length + styleCount
+      metrics.markers = replaced.length + styleCount + lineCount
     }
   }
 

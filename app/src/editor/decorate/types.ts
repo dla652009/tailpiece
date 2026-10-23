@@ -15,9 +15,11 @@ export interface Row {
 
 /**
  * `hide` 的区间会被藏起来，光标撞不进去（不能再往里停）；
- * `style` 只贴 class，文字照旧可见可选。
+ * `style` 只贴 class，文字照旧可见可选；
+ * `line` 贴到整行（`.cm-line`）上，`from` 必须在行内、`to` 只是给规则自测看的覆盖范围，
+ * 内核一律收成行首。整行被藏掉时 `style` 会跟着消失，行高、缩进、竖线这类东西必须挂在行上。
  */
-export type SpanKind = 'hide' | 'style'
+export type SpanKind = 'hide' | 'style' | 'line'
 
 export interface Span {
   from: number

@@ -39,35 +39,35 @@ test('规则表：6 条且 id 唯一', () => {
 
 test('引用：行首 > 藏掉，整行贴 md-quote', () => {
   assert.deepEqual(marksOf('block-quote', '> 你好'), [
-    'style:md-quote md-quote-1:> 你好',
+    'line:md-quote md-quote-1:> 你好',
     'hide:-:> ',
   ])
 })
 
 test('引用：连续多行各算各的', () => {
   assert.deepEqual(marksOf('block-quote', '> a\n> b'), [
-    'style:md-quote md-quote-1:> a',
+    'line:md-quote md-quote-1:> a',
     'hide:-:> ',
-    'style:md-quote md-quote-1:> b',
+    'line:md-quote md-quote-1:> b',
     'hide:-:> ',
   ])
 })
 
 test('引用：>> / > > 都算两层，层数进类名，标记全部藏掉', () => {
   assert.deepEqual(marksOf('block-quote', '>> 深层'), [
-    'style:md-quote md-quote-2:>> 深层',
+    'line:md-quote md-quote-2:>> 深层',
     'hide:-:>> ',
   ])
   assert.deepEqual(marksOf('block-quote', '> > 两层'), [
-    'style:md-quote md-quote-2:> > 两层',
+    'line:md-quote md-quote-2:> > 两层',
     'hide:-:> > ',
   ])
-  assert.deepEqual(marksOf('block-quote', '>>> 三层')[0], 'style:md-quote md-quote-3:>>> 三层')
+  assert.deepEqual(marksOf('block-quote', '>>> 三层')[0], 'line:md-quote md-quote-3:>>> 三层')
 })
 
 test('引用：层数超过 4 收在 md-quote-4', () => {
-  assert.deepEqual(marksOf('block-quote', '>>>> 四层')[0], 'style:md-quote md-quote-4:>>>> 四层')
-  assert.deepEqual(marksOf('block-quote', '>>>>> 五层')[0], 'style:md-quote md-quote-4:>>>>> 五层')
+  assert.deepEqual(marksOf('block-quote', '>>>> 四层')[0], 'line:md-quote md-quote-4:>>>> 四层')
+  assert.deepEqual(marksOf('block-quote', '>>>>> 五层')[0], 'line:md-quote md-quote-4:>>>>> 五层')
 })
 
 test('引用：不在行首、缩进 4 空格、空行都不匹配', () => {
@@ -77,8 +77,8 @@ test('引用：不在行首、缩进 4 空格、空行都不匹配', () => {
 })
 
 test('引用：空引用行（只有 >）同样藏掉标记，行高交给 min-height', () => {
-  assert.deepEqual(marksOf('block-quote', '>'), ['style:md-quote md-quote-1:>', 'hide:-:>'])
-  assert.deepEqual(marksOf('block-quote', '> '), ['style:md-quote md-quote-1:> ', 'hide:-:> '])
+  assert.deepEqual(marksOf('block-quote', '>'), ['line:md-quote md-quote-1:>', 'hide:-:>'])
+  assert.deepEqual(marksOf('block-quote', '> '), ['line:md-quote md-quote-1:> ', 'hide:-:> '])
 })
 
 test('无序列表：- * + 三种符号都不藏，符号单独贴 md-li-mark', () => {

@@ -5,16 +5,18 @@
  * 规矩：只用 var(--token)；分隔线只用 1px 细线（引用竖线 3px 是唯一例外）；不加阴影、不加圆角、不加第二层底色。
  */
 
-/* 引用：一道竖线 + 退半格，颜色降一档。
-   竖线画在**行**上，不画在行内 span 上：行内元素的 border 只覆盖内容盒（≈font-size），
-   而每行有 1.75 行高，连续引用之间会露出一截空隙——看起来就是断线。
-   行上的伪元素是整行高，上下行首尾相接，才是一道连续的竖线。 */
-.cm-line:has(.md-quote) {
+/* 引用：一道竖线 + 退一格，颜色降一档。
+   竖线、行高、缩进全都挂在**行**上（md-quote 是行级装饰），不挂在行内 span 上：
+   ① 行内元素的 border 只覆盖内容盒（≈font-size），每行却有 1.75 行高，连续引用之间会露出空隙——看起来就是断线；
+   ② 只有 `>` 的空引用行整行文字都被藏掉，行内 mark 会跟着消失，渲染态下竖线和缩进会一起没。 */
+.cm-line.md-quote {
   position: relative;
   min-height: 1.75em;
+  color: var(--ink-soft);
+  padding-left: 1.1em;
 }
 
-.cm-line:has(.md-quote)::before {
+.cm-line.md-quote::before {
   content: '';
   position: absolute;
   inset: 0 auto 0 0;
@@ -22,22 +24,17 @@
   background: var(--quote-line);
 }
 
-.md-quote {
-  color: var(--ink-soft);
-  padding-left: 0.9em;
-}
-
 /* 引用嵌套：每层多缩进 0.9em，让 >> / >>> 看起来是往里收的 */
-.md-quote-2 {
-  padding-left: 1.8em;
+.cm-line.md-quote-2 {
+  padding-left: 2em;
 }
 
-.md-quote-3 {
-  padding-left: 2.7em;
+.cm-line.md-quote-3 {
+  padding-left: 2.9em;
 }
 
-.md-quote-4 {
-  padding-left: 3.6em;
+.cm-line.md-quote-4 {
+  padding-left: 3.8em;
 }
 
 /* 列表：层级缩进。级别由规则给出的 md-li-{1..4} / md-oli-{1..4} 决定，

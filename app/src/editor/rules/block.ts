@@ -58,6 +58,11 @@ function styleLine(row: Row, className: string): Span {
   return { from: row.from, to: row.from + row.text.length, kind: 'style', className }
 }
 
+/** 整行装饰：贴到 .cm-line 上。整行文字被藏掉时 style 会跟着丢，所以行高/缩进/竖线走这条 */
+function lineMark(row: Row, className: string): Span {
+  return { from: row.from, to: row.from + row.text.length, kind: 'line', className }
+}
+
 function styleMark(row: Row, from: number, to: number, className: string): Span {
   return { from: row.from + from, to: row.from + to, kind: 'style', className }
 }
@@ -272,7 +277,7 @@ const quoteRule: SpanRule = {
       if (!quote)
         return
       const level = Math.min(quote.level, 4)
-      spans.push(styleLine(row, `${blockClass.quote} md-quote-${level}`))
+      spans.push(lineMark(row, `${blockClass.quote} md-quote-${level}`))
       // 标记一律收起；空引用行的行高由 markdown.css 的 min-height 撑住
       spans.push(hideMark(row, quote.from, quote.to))
     })
