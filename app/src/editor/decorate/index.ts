@@ -356,6 +356,10 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
       for (const entry of snapshot.widgets) {
         if (touchesActive(active, entry.fromLine, entry.toLine))
           continue
+        // CodeMirror 只允许"直接提供"的装饰替换换行；ViewPlugin 里跨行的 replace 会抛
+        // RangeError 并把整篇渲染打白。跨行部件（表格）暂时退回源码，等块级层落地。
+        if (state.doc.lineAt(entry.from).to < entry.to)
+          continue
         candidates.push({
           from: entry.from,
           to: entry.to,

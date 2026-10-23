@@ -63,9 +63,11 @@
 }
 
 /* 分割线：把 `---` 三个字符涂透明，再用一道 1px 细线顶替它。
-   用 ::after 而不是背景渐变，避免出现「第二条线」的视觉噪声。 */
+   mark 是行内元素，必须撑满整行宽度，否则「线」只有三个字符那么长，看着像没渲染。 */
 .md-hr {
   color: transparent;
+  display: inline-block;
+  width: 100%;
   position: relative;
 }
 

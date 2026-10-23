@@ -59,6 +59,19 @@ function style(buf: Buffer, from: number, to: number, className: string): void {
     buf.styles.push({ from, to, className })
 }
 
+/** HTML 换行标签：从 TAPD / Confluence 拷来的文档里常见，渲染态不该露出裸标签 */
+const BR_TAG = /<br\s*\/?>/gi
+
+function scanBr(text: string, buf: Buffer): void {
+  for (const m of text.matchAll(BR_TAG)) {
+    const from = m.index ?? 0
+    const to = from + m[0].length
+    if (isEscaped(text, from) || overlaps(buf.taken, from, to))
+      continue
+    hide(buf, from, to)
+  }
+}
+
 function scanHeading(text: string, buf: Buffer): void {
   const matched = /^(#{1,6})(?:[ \t]+|$)/.exec(text)
   if (!matched || isEscaped(text, 0))
@@ -181,6 +194,8 @@ export function scanLineInline(text: string, fenced = false): Span[] {
   const buf: Buffer = { taken: [], hides: [], styles: [] }
   scanHeading(text, buf)
   scanCode(text, buf)
+  // 行内代码先占位，`<br>` 落在代码里时不该被当作标签藏掉
+  scanBr(text, buf)
   // 顺序即优先级：删除线 / 加粗先占位，斜体只吃剩下的成对单星号
   scanWrapped(text, buf, /~~(?=\S)([^~]+)(?<=\S)~~/g, 2, 'md-del')
   scanWrapped(text, buf, /\b__(?=\S)([^_]+)(?<=\S)__\b/g, 2, 'md-strong')

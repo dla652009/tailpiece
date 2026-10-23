@@ -119,3 +119,20 @@ test('未成对 marker 保持原样', () => {
   assert.deepEqual(scanLineInline('*没闭合'), [])
   assert.deepEqual(scanLineInline('`没闭合'), [])
 })
+
+test('HTML 换行标签在渲染态被收起', () => {
+  for (const tag of ['<br>', '<br/>', '<br />', '<BR>']) {
+    const spans = scanLineInline(`上一行${tag}`)
+    assert.deepEqual(
+      spans.filter(s => s.kind === 'hide').map(s => [s.from, s.to]),
+      [[3, 3 + tag.length]],
+      tag,
+    )
+  }
+})
+
+test('行内代码里的 <br> 不当标签处理', () => {
+  const spans = scanLineInline('`a<br>b`')
+  const hides = spans.filter(s => s.kind === 'hide').map(s => [s.from, s.to])
+  assert.deepEqual(hides, [[0, 1], [7, 8]])
+})
