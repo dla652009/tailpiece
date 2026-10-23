@@ -12,6 +12,7 @@ import { exportDocument, printDocument } from './export'
 import { detectLang, setLang } from './i18n'
 import { useLang } from './i18n/vue'
 import { createAutosaver } from './lib/autosave'
+import { installClickFlourish } from './lib/bloom'
 import { buildCommandItems } from './lib/commands'
 import { isTauri, loadPrefs, openFile, readTextFile, saveFile, savePrefs } from './lib/ipc'
 import { pushRecent } from './lib/recent'
@@ -143,6 +144,7 @@ async function saveQuiet(): Promise<void> {
 }
 
 let autosaver: Autosaver | null = null
+let stopFlourish: (() => void) | null = null
 
 watch(doc, () => {
   // 自动保存默认关：关着就只标脏（朱点），落盘交给 ⌘S 或离开前的确认框
@@ -493,6 +495,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onKey)
   window.addEventListener('blur', onBlur)
   autosaver = buildAutosaver()
+  stopFlourish = installClickFlourish()
 
   if (!isTauri()) {
     window.addEventListener('dragover', onDragOver)
@@ -572,6 +575,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('dragover', onDragOver)
   window.removeEventListener('dragleave', onDragLeave)
   window.removeEventListener('drop', onDrop)
+  stopFlourish?.()
   void autosaver?.flush()
 })
 

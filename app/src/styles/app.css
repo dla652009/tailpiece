@@ -161,6 +161,78 @@ kbd,
   }
 }
 
+/* 点击开花：墨线小花，绽开即化。
+   出现的位置由手决定，所以它不进正文、不占版面，只是一次呼吸式的回应。
+   花瓣是描边 + 一丝淡墨，跟尾花、页边刻度同一套笔法。 */
+.tp-bloom {
+  position: fixed;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  pointer-events: none;
+  z-index: 90;
+  animation: tp-bloom-life 900ms cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+
+.tp-petal {
+  position: absolute;
+  inset: 0;
+  transform: rotate(var(--a));
+}
+
+/* 花瓣根部钉在正中、向外长：transform-origin 放在底边中点，
+   六个方向由父级的 rotate 分配，所以绽放看起来是"从中心推出去" */
+.tp-petal i {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 9px;
+  height: 13px;
+  margin-left: -4.5px;
+  border: 1px solid color-mix(in srgb, var(--brand) 42%, transparent);
+  border-radius: 50% 50% 44% 44% / 62% 62% 38% 38%;
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+  transform-origin: 50% 100%;
+  animation: tp-petal-open 460ms cubic-bezier(0.18, 0.89, 0.32, 1.1) var(--delay, 0ms) both;
+}
+
+@keyframes tp-petal-open {
+  from {
+    opacity: 0;
+    transform: scale(0.18);
+  }
+  55% {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+}
+
+@keyframes tp-bloom-life {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  52% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.14);
+  }
+}
+
+/* 动效是装饰，不是信息：系统要求减少动效时干脆不画 */
+@media (prefers-reduced-motion: reduce) {
+  .tp-bloom {
+    display: none;
+  }
+}
+
 /* 滚动条：页边的一条细线，不是系统控件。
    只用 ::-webkit-*（WebView2 与 Chromium 预览都是它）；不写 scrollbar-width/color，
    因为一旦写了标准属性，Chromium 就改回系统画法、忽略下面这些伪元素。 */
