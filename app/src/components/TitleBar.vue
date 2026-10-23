@@ -13,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggleFocus: []
   toggleDark: [point: { x: number, y: number }]
+  openFile: []
   openRecent: []
   cycleViewMode: []
 }>()
@@ -53,6 +54,9 @@ const tauri = isTauri()
         {{ MODE_GLYPH[viewMode] }}
       </button>
       <span class="sr" aria-live="polite">{{ MODE_NAME[viewMode] }}</span>
+      <button class="act" title="打开文件" @click="emit('openFile')">
+        打开
+      </button>
       <button class="act" title="最近文件" @click="emit('openRecent')">
         最近
       </button>

@@ -25,6 +25,8 @@ const recent = ref<RecentFile[]>([])
 
 const paletteOpen = ref(false)
 const paletteScope = ref<PaletteGroup | null>(null)
+/** 拖着文件悬在窗口上时，盖一层「松手打开」的提示 */
+const dragging = ref(false)
 
 const editor = ref<InstanceType<typeof EditorPane> | null>(null)
 
@@ -103,6 +105,8 @@ async function open() {
     const picked = await openFile()
     if (!picked)
       return
+    // 换文件前先把当前文档的最后一笔落盘，别把没保存的改动丢在切换里
+    await autosaver?.flush()
     remember(picked.path, picked.text)
   }
   catch (e) {
@@ -122,6 +126,7 @@ async function openPath(target: string) {
       return
     }
     const text = await readTextFile(target)
+    await autosaver?.flush()
     remember(target, text)
   }
   catch (e) {
@@ -336,6 +341,37 @@ function onBlur() {
   void autosaver?.flush()
 }
 
+const MD_FILE = /\.(?:md|markdown|txt)$/i
+
+/** 拖进来一个不认识的文件时，给一句人话，别默默不动 */
+function dropRejected() {
+  error.value = '只认 Markdown 文件（.md / .markdown / .txt）'
+}
+
+/* 浏览器预览兜底：Tauri 里 HTML5 拖放会被 WebView 吞掉，真机走下面的 onDragDropEvent */
+function onDragOver(event: DragEvent) {
+  event.preventDefault()
+  dragging.value = true
+}
+
+function onDragLeave() {
+  dragging.value = false
+}
+
+async function onDrop(event: DragEvent) {
+  event.preventDefault()
+  dragging.value = false
+  const file = event.dataTransfer?.files?.[0]
+  if (!file)
+    return
+  if (!MD_FILE.test(file.name)) {
+    dropRejected()
+    return
+  }
+  await autosaver?.flush()
+  remember(`__browser__:${file.name}`, await file.text())
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', onKey)
   window.addEventListener('blur', onBlur)
@@ -346,8 +382,12 @@ onMounted(async () => {
     },
   })
 
-  if (!isTauri())
+  if (!isTauri()) {
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('drop', onDrop)
     return
+  }
 
   // 关窗前把最后 800ms 的改动落盘，再真正关
   try {
@@ -367,6 +407,32 @@ onMounted(async () => {
   }
   catch {
     /* 非 Tauri 环境或权限不足：跳过，主进程仍会存窗口状态 */
+  }
+
+  // 把 .md 拖进窗口就能打开。Tauri 用 Native 拖放事件，拿到的直接是磁盘路径
+  try {
+    const { getCurrentWebview } = await import('@tauri-apps/api/webview')
+    await getCurrentWebview().onDragDropEvent((event) => {
+      const payload = event.payload
+      if (payload.type === 'enter' || payload.type === 'over') {
+        dragging.value = true
+        return
+      }
+      if (payload.type === 'leave') {
+        dragging.value = false
+        return
+      }
+      dragging.value = false
+      const file = payload.paths.find(p => MD_FILE.test(p))
+      if (!file) {
+        dropRejected()
+        return
+      }
+      void openPath(file)
+    })
+  }
+  catch {
+    /* 拿不到拖放事件就只是少了这个入口，不影响别处 */
   }
 
   try {
@@ -392,6 +458,9 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('blur', onBlur)
+  window.removeEventListener('dragover', onDragOver)
+  window.removeEventListener('dragleave', onDragLeave)
+  window.removeEventListener('drop', onDrop)
   void autosaver?.flush()
 })
 
@@ -409,6 +478,7 @@ watch([path, dark, focus, recent, viewMode], persist, { deep: true })
       @toggle-focus="toggleFocus"
       @toggle-dark="toggleDark"
       @cycle-view-mode="cycleViewMode"
+      @open-file="open"
       @open-recent="openPalette('file')"
     />
 
@@ -461,6 +531,12 @@ watch([path, dark, focus, recent, viewMode], persist, { deep: true })
       @select="onSelect"
       @close="paletteScope = null"
     />
+
+    <Transition name="veil">
+      <div v-if="dragging" class="drop" aria-hidden="true">
+        <span class="drop__word">松手打开</span>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -547,5 +623,31 @@ watch([path, dark, focus, recent, viewMode], persist, { deep: true })
   font-size: 11px;
   color: var(--ink-faint);
   letter-spacing: 0.02em;
+}
+
+/* 拖着文件悬在窗口上时：压一层纸色，四周一道细虚线，中间两个词 */
+.drop {
+  position: fixed;
+  inset: 12px;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--rule);
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  pointer-events: none;
+}
+.drop__word {
+  font-size: 12px;
+  letter-spacing: 0.24em;
+  color: var(--ink-soft);
+}
+
+.veil-enter-active,
+.veil-leave-active {
+  transition: opacity var(--dur) var(--ease);
+}
+.veil-enter-from,
+.veil-leave-to {
+  opacity: 0;
 }
 </style>
