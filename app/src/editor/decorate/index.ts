@@ -297,6 +297,7 @@ export function createDecoratorExtension(config: DecoratorConfig = {}): Extensio
       const rows = visibleRows(state, view.visibleRanges)
       const scanContext: ScanContext & { isFenced: (pos: number) => boolean } = {
         rows,
+        docLength: state.doc.length,
         isFenced: pos => inFence(state, pos),
       }
 

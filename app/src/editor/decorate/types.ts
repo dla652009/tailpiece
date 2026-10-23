@@ -49,6 +49,8 @@ export interface WidgetSpan {
 export interface ScanContext {
   /** 只给可见行，别自己遍历全文——大文档会杀掉输入延迟 */
   rows: readonly Row[]
+  /** 文档总长（字符数），给"文末"这类规则用；规则自测可以不传 */
+  docLength?: number
 }
 
 export interface SpanRule {

@@ -1,14 +1,20 @@
 <script setup lang="ts">
 import type { Autosaver } from './lib/autosave'
-import type { HeadingInfo, PaletteGroup, PaletteItem, RecentFile, ViewMode } from './shared/contracts'
+import type { Settings } from './lib/settings'
+import type { HeadingInfo, Lang, PaletteGroup, PaletteItem, RecentFile, ViewMode } from './shared/contracts'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CommandPalette from './components/CommandPalette.vue'
 import EditorPane from './components/EditorPane.vue'
+import SettingsPanel from './components/SettingsPanel.vue'
 import TitleBar from './components/TitleBar.vue'
+import { exportDocument, printDocument } from './export'
+import { detectLang, setLang } from './i18n'
+import { useLang } from './i18n/vue'
 import { createAutosaver } from './lib/autosave'
 import { buildCommandItems } from './lib/commands'
 import { isTauri, loadPrefs, openFile, readTextFile, saveFile, savePrefs } from './lib/ipc'
 import { pushRecent } from './lib/recent'
+import { applySettings, DEFAULT_SETTINGS, fromPrefs, toPrefsPatch } from './lib/settings'
 import { VIEW_MODES } from './shared/contracts'
 
 const doc = ref('')
@@ -22,6 +28,10 @@ const viewMode = ref<ViewMode>('follow')
 const error = ref('')
 const headings = ref<HeadingInfo[]>([])
 const recent = ref<RecentFile[]>([])
+/** 设置面板：⌘, 打开。它只改 CSS 变量与 prefs，不重建编辑器 */
+const settingsOpen = ref(false)
+const settings = ref<Settings>({ ...DEFAULT_SETTINGS })
+const { lang, t } = useLang()
 
 const paletteOpen = ref(false)
 const paletteScope = ref<PaletteGroup | null>(null)
@@ -32,11 +42,11 @@ const editor = ref<InstanceType<typeof EditorPane> | null>(null)
 
 const name = computed(() => {
   if (!path.value)
-    return opened.value ? '未命名.md' : 'Tailpiece'
+    return opened.value ? t('app.untitled') : 'Tailpiece'
   if (path.value.startsWith('__browser__:'))
     return path.value.slice('__browser__:'.length)
   const parts = path.value.split(/[\\/]/)
-  return parts[parts.length - 1] || '未命名.md'
+  return parts[parts.length - 1] || t('app.untitled')
 })
 const dirty = computed(() => doc.value !== saved.value)
 
@@ -46,7 +56,11 @@ function dirOf(p: string): string {
   return parts.slice(-3, -1).join('/')
 }
 
-const commandItems = buildCommandItems()
+// 命令名走 t()，label 是 getter；这里读一下 lang 把语言登记成依赖，切语言才会重算
+const commandItems = computed<PaletteItem[]>(() => {
+  void lang.value
+  return buildCommandItems()
+})
 const fileItems = computed<PaletteItem[]>(() =>
   recent.value.map(item => ({
     id: `file:${item.path}`,
@@ -59,11 +73,11 @@ const headingItems = computed<PaletteItem[]>(() =>
   headings.value.map(item => ({
     id: `heading:${item.pos}`,
     label: item.text,
-    hint: `第 ${item.line} 行`,
+    hint: t('app.heading.line', { line: item.line }),
     group: 'heading' as const,
   })),
 )
-const paletteItems = computed(() => [...commandItems, ...fileItems.value, ...headingItems.value])
+const paletteItems = computed(() => [...commandItems.value, ...fileItems.value, ...headingItems.value])
 
 // —— 写盘 ——
 
@@ -110,7 +124,7 @@ async function open() {
     remember(picked.path, picked.text)
   }
   catch (e) {
-    error.value = `打不开这个文件：${String(e)}`
+    error.value = t('app.error.open', { err: String(e) })
   }
 }
 
@@ -122,7 +136,7 @@ async function openPath(target: string) {
   error.value = ''
   try {
     if (target.startsWith('__browser__:')) {
-      error.value = '浏览器预览下不能重新打开本地文件，请用「打开…」'
+      error.value = t('app.error.browser')
       return
     }
     const text = await readTextFile(target)
@@ -130,7 +144,7 @@ async function openPath(target: string) {
     remember(target, text)
   }
   catch (e) {
-    error.value = `打不开这个文件：${String(e)}`
+    error.value = t('app.error.open', { err: String(e) })
   }
 }
 
@@ -142,13 +156,13 @@ async function save() {
     // Tauri 下点了取消：什么都没发生，也不该把状态改成已保存
     if (wasUntitled && target === null && isTauri())
       return
-    path.value = target ?? path.value ?? '__browser__:未命名.md'
+    path.value = target ?? path.value ?? `__browser__:${t('app.untitled')}`
     saved.value = doc.value
     if (path.value)
       recent.value = pushRecent(recent.value, { path: path.value, name: name.value, at: Date.now() })
   }
   catch (e) {
-    error.value = `保存失败：${String(e)}`
+    error.value = t('app.error.save', { err: String(e) })
   }
 }
 
@@ -264,7 +278,29 @@ function runCommand(id: string) {
     case 'view.mode.rendered': return setViewMode('rendered')
     case 'view.mode.source': return setViewMode('source')
     case 'edit.find': return editor.value?.openFind()
+    case 'file.export': return void doExport()
+    case 'file.print': return void doPrint()
+    case 'app.settings': return void (settingsOpen.value = true)
     case 'goto.heading': return openPalette('heading')
+  }
+}
+
+/** 导出 HTML：用户在保存对话框里取消不算错，别的错摆到错误条上 */
+async function doExport() {
+  try {
+    await exportDocument({ text: doc.value, path: path.value, name: name.value })
+  }
+  catch (e) {
+    error.value = t('app.error.export', { err: String(e) })
+  }
+}
+
+async function doPrint() {
+  try {
+    await printDocument({ text: doc.value, path: path.value, name: name.value })
+  }
+  catch (e) {
+    error.value = t('app.error.print', { err: String(e) })
   }
 }
 
@@ -306,6 +342,18 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault()
     cycleViewMode()
   }
+  else if (key === ',') {
+    e.preventDefault()
+    settingsOpen.value = !settingsOpen.value
+  }
+  else if (key === 'e' && e.shiftKey) {
+    e.preventDefault()
+    void doExport()
+  }
+  else if (key === 'p' && e.shiftKey) {
+    e.preventDefault()
+    void doPrint()
+  }
   else if (key === 'o') {
     e.preventDefault()
     open()
@@ -334,18 +382,37 @@ function persist() {
     focus: focus.value,
     recent: recent.value,
     viewMode: viewMode.value,
+    lang: lang.value,
+    ...toPrefsPatch(settings.value),
   }).catch(() => {})
+}
+
+/** 语言由设置面板切：i18n 立刻生效，prefs 顺手落盘 */
+function onLang(next: Lang) {
+  setLang(next)
+  persist()
 }
 
 function onBlur() {
   void autosaver?.flush()
 }
 
+/** 停笔间隔来自设置，所以设置一变就重建一个（先把待落盘的写完再换） */
+function buildAutosaver(): Autosaver {
+  return createAutosaver({
+    delay: settings.value.autosaveDelay,
+    save: saveQuiet,
+    onError: (e) => {
+      error.value = t('app.error.autosave', { err: String(e) })
+    },
+  })
+}
+
 const MD_FILE = /\.(?:md|markdown|txt)$/i
 
 /** 拖进来一个不认识的文件时，给一句人话，别默默不动 */
 function dropRejected() {
-  error.value = '只认 Markdown 文件（.md / .markdown / .txt）'
+  error.value = t('app.error.notMarkdown')
 }
 
 /* 浏览器预览兜底：Tauri 里 HTML5 拖放会被 WebView 吞掉，真机走下面的 onDragDropEvent */
@@ -375,12 +442,7 @@ async function onDrop(event: DragEvent) {
 onMounted(async () => {
   window.addEventListener('keydown', onKey)
   window.addEventListener('blur', onBlur)
-  autosaver = createAutosaver({
-    save: saveQuiet,
-    onError: (e) => {
-      error.value = `自动保存失败：${String(e)}`
-    },
-  })
+  autosaver = buildAutosaver()
 
   if (!isTauri()) {
     window.addEventListener('dragover', onDragOver)
@@ -441,6 +503,9 @@ onMounted(async () => {
     focus.value = prefs.focus ?? false
     viewMode.value = prefs.viewMode ?? 'follow'
     recent.value = prefs.recent ?? []
+    setLang(prefs.lang ?? detectLang())
+    settings.value = fromPrefs(prefs)
+    applySettings(settings.value)
     document.body.classList.toggle('dark', dark.value)
     if (prefs.lastFile) {
       const text = await readTextFile(prefs.lastFile)
@@ -465,6 +530,14 @@ onBeforeUnmount(() => {
 })
 
 watch([path, dark, focus, recent, viewMode], persist, { deep: true })
+
+// 设置一变：CSS 变量立刻生效，待落盘的写完再换节流器，最后存 prefs
+watch(settings, async (value) => {
+  applySettings(value)
+  await autosaver?.flush()
+  autosaver = buildAutosaver()
+  persist()
+}, { deep: true })
 </script>
 
 <template>
@@ -485,7 +558,7 @@ watch([path, dark, focus, recent, viewMode], persist, { deep: true })
     <p v-if="error" class="error" role="alert">
       {{ error }}
       <button class="error__close" @click="error = ''">
-        关闭
+        {{ t('app.error.close') }}
       </button>
     </p>
 
@@ -504,21 +577,21 @@ watch([path, dark, focus, recent, viewMode], persist, { deep: true })
 
       <div v-else class="empty">
         <p class="empty__lead">
-          尾 花
+          {{ t('app.empty.lead') }}
         </p>
         <p class="empty__hint">
-          一个只在意你写了什么的 Markdown 编辑器
+          {{ t('app.empty.hint') }}
         </p>
         <div class="empty__actions">
           <button class="ghost" @click="newDoc">
-            新建文档
+            {{ t('app.empty.new') }}
           </button>
           <button class="solid" @click="open">
-            打开文件
+            {{ t('app.empty.open') }}
           </button>
         </div>
         <p class="empty__keys">
-          Ctrl / ⌘ + O 打开 · Ctrl / ⌘ + N 新建 · Ctrl / ⌘ + S 保存 · Ctrl / ⌘ + K 命令
+          {{ t('app.empty.keys') }}
         </p>
       </div>
     </main>
@@ -532,9 +605,18 @@ watch([path, dark, focus, recent, viewMode], persist, { deep: true })
       @close="paletteScope = null"
     />
 
+    <SettingsPanel
+      :open="settingsOpen"
+      :settings="settings"
+      :lang="lang"
+      @update:settings="settings = $event"
+      @update:lang="onLang"
+      @close="settingsOpen = false"
+    />
+
     <Transition name="veil">
       <div v-if="dragging" class="drop" aria-hidden="true">
-        <span class="drop__word">松手打开</span>
+        <span class="drop__word">{{ t('app.drop') }}</span>
       </div>
     </Transition>
   </div>

@@ -130,3 +130,28 @@
   padding-left: 0.9em;
   padding-right: 0.9em;
 }
+
+/* 尾花：文末那枚收笔的花饰。
+   走行级装饰 + ::after 而不是部件——零长部件要牵扯原子区间，可能把光标堵在文末。
+   图形用 mask 画：26×13 的双勾弧线，随 currentColor 走墨色，14% 淡到只是"一笔收尾"。 */
+:root {
+  --tail-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 13'%3E%3Cpath d='M1 12C6 12 7 1 13 1s7 11 12 11' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+.cm-line.md-tail::after {
+  content: '';
+  display: block;
+  width: 26px;
+  height: 13px;
+  margin: 2.4em auto 0;
+  background: var(--ink);
+  opacity: 0.14;
+  -webkit-mask: var(--tail-mark) no-repeat center / contain;
+  mask: var(--tail-mark) no-repeat center / contain;
+}
+
+/* 设置面板里关掉尾花：只隐图形，行还在，行高不动 */
+[data-tail='off'] .cm-line.md-tail::after {
+  display: none;
+}
+

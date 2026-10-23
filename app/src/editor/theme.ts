@@ -9,7 +9,7 @@ import { tags } from '@lezer/highlight'
 export const markdownTheme = EditorView.theme({
   '&': {
     height: '100%',
-    fontSize: '17px',
+    fontSize: 'var(--text-size)',
     color: 'var(--ink)',
     backgroundColor: 'transparent',
   },

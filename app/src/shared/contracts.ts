@@ -72,6 +72,36 @@ export interface WindowState {
   maximized: boolean
 }
 
+/** 界面语言。键名扁平化，字典在 src/i18n/ */
+export type Lang = 'zh' | 'en'
+
+export const LANGS: readonly Lang[] = ['zh', 'en']
+
+/**
+ * 导出选项。v0.1 先不给面板，走 DEFAULT_EXPORT；字段留在这里，将来开面板不用再动契约。
+ * - `images: 'relative'`：图片按文档同级的相对路径写进 HTML
+ * - `images: 'base64'`：图片内联进 HTML（单文件、可分享、体积大）
+ * - `images: 'none'`：只导文字
+ */
+export interface ExportOptions {
+  images: 'relative' | 'base64' | 'none'
+  /** true = 带上 Tailpiece 的排版样式（自包含 CSS），false = 裸 HTML */
+  styled: boolean
+}
+
+export const DEFAULT_EXPORT: ExportOptions = { images: 'relative', styled: true }
+
+/**
+ * 排版与行为的默认值。设置面板、启动还原、导出都读这里，**别各写一份**。
+ * 范围约定：fontSize 13–22、measure 34–64、autosaveDelay 200–5000。
+ */
+export const SETTING_DEFAULTS = {
+  fontSize: 17,
+  measure: 48,
+  showTail: true,
+  autosaveDelay: 800,
+} as const
+
 /** 持久化偏好。Rust 侧 serde 用 camelCase，字段名必须一一对上 */
 export interface Prefs {
   lastFile: string | null
@@ -83,4 +113,14 @@ export interface Prefs {
   findRegex?: boolean
   /** 上次的正文呈现方式；缺省按 follow */
   viewMode?: ViewMode
+  /** 正文字号 px，缺省 SETTING_DEFAULTS.fontSize */
+  fontSize?: number
+  /** 版心宽度 em，缺省 SETTING_DEFAULTS.measure */
+  measure?: number
+  /** 文档末尾是否画尾花，缺省 SETTING_DEFAULTS.showTail */
+  showTail?: boolean
+  /** 自动保存间隔 ms，缺省 SETTING_DEFAULTS.autosaveDelay */
+  autosaveDelay?: number
+  /** 界面语言，缺省 zh */
+  lang?: Lang
 }
