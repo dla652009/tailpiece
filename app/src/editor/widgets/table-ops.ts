@@ -230,7 +230,6 @@ export function createTableToolbar(options: TableToolbarOptions): HTMLElement {
     'letter-spacing:0.04em',
     'color:var(--ink-faint)',
     'user-select:none',
-    'opacity:0',
     'transition:opacity var(--dur) var(--ease)',
   ].join(';')
 

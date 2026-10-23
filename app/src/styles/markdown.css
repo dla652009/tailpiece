@@ -156,10 +156,49 @@
 }
 
 
-/* 渲染态表格：悬停才浮出操作条。它不是常驻工具条，鼠标离开就该消失。 */
+/* 渲染态表格：悬停才浮出操作条。它不是常驻工具条，鼠标离开就该消失。
+   注意：opacity 的 0/1 只能写在样式表里——JS 那边给行内 opacity 会压死 hover */
+.tp-table-bar {
+  opacity: 0;
+}
+
 .tp-table-wrap:hover .tp-table-bar,
 .tp-table-bar:focus-within {
   opacity: 1;
+}
+
+/* 表格是纸上的格线：外面一道框，内部细线分隔，表头压一层淡底 */
+.tp-table-wrap table {
+  border: 1px solid var(--rule);
+}
+
+.tp-table-wrap .tp-cell {
+  border-right: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  /* 指进格子该是 I 形光标，不是箭头 */
+  cursor: text;
+  user-select: text;
+}
+
+.tp-table-wrap .tp-cell:last-child {
+  border-right: 0;
+}
+
+.tp-table-wrap tbody tr:last-child .tp-cell {
+  border-bottom: 0;
+}
+
+.tp-table-wrap thead .tp-cell {
+  background: var(--wash);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 格子里的选区要跟正文同一套颜色：CM 把 .cm-content 内的 ::selection 干成了透明，
+   不显式写回来，选中文字就会掉回浏览器默认的蓝 */
+.cm-content .tp-table-wrap .tp-cell::selection {
+  background: var(--select-focus);
 }
 
 /* 正在编辑的格子：垫一层纸色底纹，不描边——描边会挤动行高，整张表会跳 */

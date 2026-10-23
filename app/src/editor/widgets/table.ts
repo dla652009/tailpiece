@@ -377,6 +377,32 @@ function caretToEnd(el: HTMLElement): void {
   selection.addRange(range)
 }
 
+/** 点哪儿就落哪儿：mousedown 被拦下后浏览器不会自己摆光标，只能按坐标反查 */
+function caretToPoint(el: HTMLElement, x: number, y: number): boolean {
+  const doc = el.ownerDocument as (Document & {
+    caretRangeFromPoint?: (x: number, y: number) => Range | null
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node, offset: number } | null
+  }) | undefined
+  const selection = doc?.getSelection?.()
+  if (!doc || !selection)
+    return false
+  const range = doc.caretRangeFromPoint?.(x, y)
+    ?? (() => {
+      const pos = doc.caretPositionFromPoint?.(x, y)
+      if (!pos)
+        return null
+      const fallback = doc.createRange()
+      fallback.setStart(pos.offsetNode, pos.offset)
+      return fallback
+    })()
+  // 点到的不是这一格（点在 padding 或行末空白）就退回末尾，别把光标扔到别的格子里
+  if (!range || !el.contains(range.startContainer))
+    return false
+  selection.removeAllRanges()
+  selection.addRange(range)
+  return true
+}
+
 function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
   const wrapper = document.createElement('div')
   wrapper.className = 'tp-table-wrap'
@@ -405,10 +431,12 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
 
   const makeCell = (tag: 'th' | 'td', cell: Cell, index: number, extra: string): HTMLElement => {
     const el = document.createElement(tag)
+    el.className = 'tp-cell'
     el.textContent = cell.text
     el.setAttribute('data-from', String(cell.from))
     el.setAttribute('data-to', String(cell.to))
-    el.style.cssText = `padding:0.4em 0.7em; ${extra} text-align:${alignCss(block.align[index])}; border-bottom:1px solid var(--rule);`
+    // 边线与表头底色交给样式表（markdown.css 的 .tp-table-wrap 一段），这里只管内边距与对齐
+    el.style.cssText = `padding:0.45em 0.8em; ${extra} text-align:${alignCss(block.align[index])};`
     cells.push(el)
     return el
   }
@@ -436,13 +464,15 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
   wrapper.append(scroller)
 
   /** 进出编辑态：只在格子上挂 contenteditable，绝不调 ctx.activate（那会整块退回源码） */
-  const setEditing = (cell: HTMLElement, on: boolean) => {
+  const setEditing = (cell: HTMLElement, on: boolean, at?: { x: number, y: number }) => {
     if (on) {
       cell.setAttribute('contenteditable', 'plaintext-only')
       cell.setAttribute('data-editing', '1')
       cell.classList.add('tp-cell-editing')
       cell.focus()
-      caretToEnd(cell)
+      // 有坐标就按坐标摆，摆不成才退回末尾
+      if (!at || !caretToPoint(cell, at.x, at.y))
+        caretToEnd(cell)
       return
     }
     cell.removeAttribute('contenteditable')
@@ -492,7 +522,7 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
       return
     event.preventDefault()
     resync()
-    setEditing(cell, true)
+    setEditing(cell, true, { x: event.clientX, y: event.clientY })
   })
 
   // 输入写回文档：只替换这一格的区间，不碰选区，焦点才留得住
