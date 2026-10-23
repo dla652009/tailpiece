@@ -9,6 +9,10 @@
   --accent: #26415e;
   --mark: #8e3226;
 
+  /* 选中：纸被淡墨洇湿一块。只换底色，正文颜色一律不动——选中不是反色 */
+  --select: rgb(38 65 94 / 8%);
+  --select-focus: rgb(38 65 94 / 17%);
+
   --font-serif: "Source Serif 4", "Noto Serif SC", "Songti SC", serif;
   --font-sans: Inter, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
@@ -42,6 +46,10 @@ body.dark {
   --wash: rgb(232 230 225 / 6%);
   --accent: #c09659;
   --mark: #a85447;
+
+  /* 夜墨里墨色洗不出来，改用古铜：选中像一小片烛光照在纸上 */
+  --select: rgb(192 150 89 / 12%);
+  --select-focus: rgb(192 150 89 / 26%);
 }
 
 @media (prefers-reduced-motion: reduce) {

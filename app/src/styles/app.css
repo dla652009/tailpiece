@@ -40,8 +40,9 @@ body {
   box-sizing: border-box;
 }
 
+/* 输入框里的原生选中：跟正文同一个墨色，别让浏览器默认的蓝跳出来 */
 ::selection {
-  background: var(--wash);
+  background: var(--select-focus);
 }
 
 button {

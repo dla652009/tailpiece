@@ -28,7 +28,15 @@ export const markdownTheme = EditorView.theme({
   },
   '.cm-line': { padding: '0', position: 'relative' },
   '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '1.5px' },
-  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--wash)' },
+  /* 选中：CM 的 base 主题把底色写死在
+     `&light.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground`（淡紫 #d7d4f0），
+     选择器太长压不住，只能 !important。选中只换底色，正文颜色一律不动。 */
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
+    backgroundColor: 'var(--select-focus) !important',
+  },
+  '> .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
+    backgroundColor: 'var(--select) !important',
+  },
   '.cm-panels': { backgroundColor: 'var(--paper)', borderColor: 'var(--rule)' },
 
   /* 页边行号：绝对定位在版心左留白，不参与排版；默认几乎不可见，hover 才看清 */
