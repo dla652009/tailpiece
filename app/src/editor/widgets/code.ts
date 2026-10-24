@@ -8,6 +8,7 @@
 import type { EditorView } from '@codemirror/view'
 import type { Row, ScanContext, WidgetContext, WidgetRule, WidgetSpan } from '../decorate/types.ts'
 import { CODE_LANGS, normLang } from './code-lang.ts'
+import { highlightFragment } from './highlight.ts'
 
 export interface FenceBlock {
   /** 开围栏行首（含缩进的那个偏移） */
@@ -195,8 +196,63 @@ function fillLangOptions(select: HTMLSelectElement, lang: string): void {
   select.value = lang
 }
 
-function codeBody(block: FenceBlock): string {
-  return block.body === '' ? '\u200B' : block.body
+/** 围栏之间那段文本在文档里的绝对区间——写回就是替换这一段。 */
+export function bodyRange(block: FenceBlock): { from: number, to: number } {
+  const from = Math.min(block.from + (block.lines[0]?.length ?? 0) + 1, block.to)
+  return { from, to: Math.max(from, from + block.body.length) }
+}
+
+interface CodeState {
+  lang: string
+  from: number
+  to: number
+}
+
+/** 每个代码框的编辑态挂在 DOM 上，`updateCode` 里才拿得到。 */
+const states = new WeakMap<HTMLElement, CodeState>()
+
+/** 纯文本先上屏，分色 token 等语法文件下载完再替换——不阻塞输入，也不闪白。 */
+function paint(code: HTMLElement, text: string, lang: string): void {
+  code.textContent = text === '' ? '\u200B' : text
+  void highlightFragment(text, lang).then((frag) => {
+    if (!frag || !code.isConnected)
+      return
+    // 用户正在里面打字：别把 DOM 换掉（光标会跳、IME 会断）
+    if (code.closest('.tp-code')?.getAttribute('data-editing') === '1')
+      return
+    code.replaceChildren(frag)
+  })
+}
+
+/** 点击落点：能算出来就按点击点摆光标，算不出来退回末尾。 */
+function placeCaret(code: HTMLElement, x: number, y: number): void {
+  const doc = code.ownerDocument as Document & {
+    caretRangeFromPoint?: (x: number, y: number) => Range | null
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node, offset: number } | null
+  }
+  const selection = doc.getSelection?.()
+  if (!selection)
+    return
+  const hit = doc.caretRangeFromPoint?.(x, y)
+  if (hit && code.contains(hit.startContainer)) {
+    selection.removeAllRanges()
+    selection.addRange(hit)
+    return
+  }
+  const point = doc.caretPositionFromPoint?.(x, y)
+  if (point && code.contains(point.offsetNode)) {
+    const range = doc.createRange()
+    range.setStart(point.offsetNode, point.offset)
+    range.collapse(true)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    return
+  }
+  const end = doc.createRange()
+  end.selectNodeContents(code)
+  end.collapse(false)
+  selection.removeAllRanges()
+  selection.addRange(end)
 }
 
 function createCode(block: FenceBlock, ctx: WidgetContext): HTMLElement {
@@ -221,17 +277,54 @@ function createCode(block: FenceBlock, ctx: WidgetContext): HTMLElement {
   const pre = document.createElement('pre')
   pre.className = 'tp-code-body'
   const code = document.createElement('code')
-  code.textContent = codeBody(block)
   pre.append(code)
-
   wrap.append(bar, pre)
 
-  // 点代码正文回源码（点选择器不算）：内核不给块级部件做激活路径，这里自己补
-  wrap.addEventListener('click', (event: Event) => {
-    const target = event.target as Node | null
-    if (target && (target === select || select.contains(target)))
+  const range = bodyRange(block)
+  const state: CodeState = { lang: block.lang, from: range.from, to: range.to }
+  states.set(wrap, state)
+  paint(code, block.body, block.lang)
+
+  /*
+   * 渲染模式下这块是 atomic 的整段部件，光标根本进不来。
+   * 要让正文能改，只能自己把 <code> 变成可编辑区，改完用 ctx.edit 精确写回围栏之间那段。
+   * 只在 pointerdown 那一刻才切 contenteditable：平时是纯渲染，不抢键盘、不进 tab 序列。
+   */
+  let composing = false
+  const text = () => (code.textContent ?? '').replace(/\u200B/g, '')
+  const commit = () => {
+    const next = text()
+    ctx.edit?.(state.from, state.to, next)
+    // 文档已经变了，后续按键的区间要跟着位移，否则第二下就写到旧位置
+    state.to = state.from + next.length
+  }
+
+  code.addEventListener('compositionstart', () => {
+    composing = true
+  })
+  code.addEventListener('compositionend', () => {
+    composing = false
+    commit()
+  })
+  code.addEventListener('input', () => {
+    if (!composing)
+      commit()
+  })
+  code.addEventListener('pointerdown', (event: PointerEvent) => {
+    if (wrap.getAttribute('data-editing') === '1')
       return
-    ctx.activate()
+    event.stopPropagation()
+    wrap.setAttribute('data-editing', '1')
+    code.setAttribute('contenteditable', 'plaintext-only')
+    // 分色 span 要先摊平成纯文本，光标落点才准
+    code.textContent = text()
+    code.focus()
+    placeCaret(code, event.clientX, event.clientY)
+  })
+  code.addEventListener('blur', () => {
+    wrap.removeAttribute('data-editing')
+    code.removeAttribute('contenteditable')
+    paint(code, text(), state.lang)
   })
 
   return wrap
@@ -248,7 +341,20 @@ function updateCode(dom: HTMLElement, view: EditorView, block: FenceBlock): bool
     return false
 
   fillLangOptions(select, fresh.lang)
-  code.textContent = codeBody(fresh)
+  const state = states.get(dom)
+  if (state)
+    state.lang = fresh.lang
+
+  // 正在里面打字：内容归用户，这里一个字符都别动
+  if (dom.getAttribute('data-editing') === '1')
+    return true
+
+  const range = bodyRange(fresh)
+  if (state) {
+    state.from = range.from
+    state.to = range.to
+  }
+  paint(code, fresh.body, fresh.lang)
   return true
 }
 

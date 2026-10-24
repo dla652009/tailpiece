@@ -346,3 +346,16 @@
 .tp-code-body code {
   font: inherit;
 }
+
+/* 点进来编辑时才挂 contenteditable：平时是纯渲染，不进 tab 序列也不抢键盘 */
+.tp-code-body code[contenteditable] {
+  display: block;
+  min-height: 1em;
+  caret-color: var(--brand);
+  outline: none;
+}
+
+/* 正在编辑的代码框：边框压深一档，告诉用户"这块现在是活的" */
+.tp-code[data-editing='1'] {
+  border-color: var(--line-strong);
+}

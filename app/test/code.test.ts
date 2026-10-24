@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EditorState } from '@codemirror/state'
 import { CODE_LANGS, normLang } from '../src/editor/widgets/code-lang.ts'
-import { codeWidgetRules, parseFenceBlock } from '../src/editor/widgets/code.ts'
+import { bodyRange, codeWidgetRules, parseFenceBlock } from '../src/editor/widgets/code.ts'
 
 type Listener = (event: FakeEvent) => void
 
@@ -258,4 +258,19 @@ test('代码部件：update 按新文档重画正文与语言', () => {
   assert.ok(pre)
   assert.equal((bar.firstElementChild as FakeEl).value, 'python')
   assert.equal((pre.firstElementChild as FakeEl).textContent, 'b + 1')
+})
+
+test('bodyRange：围栏之间那段就是写回区间', () => {
+  const src = ['```js', 'const a = 1', 'const b = 2', '```'].join('\n')
+  const state = EditorState.create({ doc: src })
+  const block = parseFenceBlock({ doc: state.doc }, 0)
+  assert.ok(block)
+  const range = bodyRange(block)
+  assert.equal(src.slice(range.from, range.to), 'const a = 1\nconst b = 2')
+  // 空代码块：区间收成零宽，不越界
+  const empty = parseFenceBlock({ doc: EditorState.create({ doc: '```js\n```' }).doc }, 0)
+  assert.ok(empty)
+  const zero = bodyRange(empty)
+  assert.equal(zero.from, zero.to)
+  assert.ok(zero.to <= empty.to)
 })

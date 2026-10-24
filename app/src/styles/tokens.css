@@ -13,6 +13,20 @@
   --brand: #26415e;
   --mark: #8e3226;
 
+  /* 代码高亮：Shiki 输出的是 var(--shiki-token-*)，颜色在这里定，
+     换主题不用重新跑高亮。只加两支墨：橄榄（字符串）、沿用朱（常量/数字）。 */
+  --syn-string: #4c6151;
+  --shiki-foreground: var(--ink);
+  --shiki-background: transparent;
+  --shiki-token-keyword: var(--brand);
+  --shiki-token-string: var(--syn-string);
+  --shiki-token-comment: var(--ink-faint);
+  --shiki-token-constant: var(--mark);
+  --shiki-token-function: var(--brand);
+  --shiki-token-parameter: var(--ink-soft);
+  --shiki-token-punctuation: var(--ink-soft);
+  --shiki-token-link: var(--brand);
+
   /* 选中：纸被淡墨洇湿一块。只换底色，正文颜色一律不动——选中不是反色 */
   --select: rgb(38 65 94 / 8%);
   --select-focus: rgb(38 65 94 / 17%);
@@ -66,6 +80,9 @@ body.dark {
   --quote-line: rgb(232 230 225 / 22%);
   --brand: #c09659;
   --mark: #a85447;
+
+  /* 夜墨里的字符串：古铜压一档，跟关键字（铜）拉开距离但不刺眼 */
+  --syn-string: #93a37f;
 
   /* 夜墨里墨色洗不出来，改用古铜：选中像一小片烛光照在纸上 */
   --select: rgb(192 150 89 / 12%);
