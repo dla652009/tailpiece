@@ -33,9 +33,22 @@ export const markdownTheme = EditorView.theme({
     minHeight: '1em',
   },
   /* base 主题里 `.cm-cursor { display: none }` + 聚焦时才 `display: block`。这里把"聚焦就该显示"
-     再说一遍：哪天别的样式把那条链子打断，光标也不会整根消失。 */
+     再说一遍：哪天别的样式把那条链子打断，光标也不会整根消失。
+     闪烁换成「慢慢收细、再长回来」——CM 默认是 steps(1) 的硬闪。动画只能挂在 .cm-cursor 上：
+     挂在 layer 上会被 cursorLayer.update() 在每次选区变化时用行内 style.animationName 改回
+     cm-blink，所以 layer 这边只管把默认动画停掉。 */
+  '&.cm-focused > .cm-scroller > .cm-cursorLayer': {
+    animationName: 'none !important',
+  },
   '&.cm-focused > .cm-scroller > .cm-cursorLayer .cm-cursor': {
     display: 'block',
+    animation: 'tp-caret-expand 0.56s ease-in-out infinite alternate',
+    transformOrigin: 'center center',
+  },
+  '@keyframes tp-caret-expand': {
+    '0%, 20%': { transform: 'scaleY(1)' },
+    /* 收势不落到 0：WebView2 偶发把动画冻在最后一帧，落到 0 就是"光标消失" */
+    '80%, 100%': { transform: 'scaleY(0.12)' },
   },
   /* 选中：CM 的 base 主题把底色写死在
      `&light.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground`（淡紫 #d7d4f0），

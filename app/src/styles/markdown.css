@@ -246,11 +246,10 @@
   caret-color: transparent !important;
 }
 
-/* 焦点落进格子后，CM 那根 .cm-cursor 还停在表格左缘闪，于是看起来像两根。
-   只藏那一根，不藏整层：整层 display:none 太狠——:has 只要判错一次（格子里残留焦点），
-   正文光标会跟着一起消失，而打字仍然正常，看上去就是"光标不见了"。 */
-.cm-editor:has(.tp-cell:focus) .cm-cursorLayer .cm-cursor {
-  visibility: hidden;
+/* 焦点落进格子后，CM 那根 .cm-cursor 就停在表格左缘闪，看起来像两根。
+   整层藏掉——它此刻不该出现：正文光标要等格子失焦后才有意义。 */
+.cm-editor:has(.tp-cell:focus) .cm-cursorLayer {
+  display: none;
 }
 
 /* 粗细与颜色对齐正文那根（theme.ts 里是 1.5px + --brand），
@@ -272,7 +271,8 @@
 
   80%,
   100% {
-    transform: scaleY(0);
+    /* 收势不落到 0：WebView2 偶发把动画冻在最后一帧，落到 0 就是"光标消失" */
+    transform: scaleY(0.12);
   }
 }
 
