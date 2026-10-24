@@ -128,16 +128,14 @@ test('有序列表边界：小数点、缺空格、数字过长都不匹配', ()
 test('任务列表：未完成藏 [ ]，贴 md-task-todo', () => {
   assert.deepEqual(marksOf('block-task', '- [ ] 待办'), [
     'style:md-li md-li-1 md-task-todo:- [ ] 待办',
-    'style:md-li-mark:-',
-    'hide:md-task-todo:[ ]',
+    'hide:md-task-todo:- [ ] ',
   ])
 })
 
 test('任务列表：已完成藏 [x] / [X]，贴 md-task-done', () => {
   assert.deepEqual(marksOf('block-task', '- [x] 已办'), [
     'style:md-li md-li-1 md-task-done:- [x] 已办',
-    'style:md-li-mark:-',
-    'hide:md-task-done:[x]',
+    'hide:md-task-done:- [x] ',
   ])
   assert.deepEqual(marksOf('block-task', '* [X] 大写')[0], 'style:md-li md-li-1 md-task-done:* [X] 大写')
 })

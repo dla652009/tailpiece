@@ -388,63 +388,6 @@ function canMeasureCaret(): boolean {
     && typeof getComputedStyle === 'function'
 }
 
-/** 自绘光标的取用：格子里没有就建一根（空 div，不影响 textContent） */
-function caretOf(cell: HTMLElement): HTMLElement {
-  // 同屏只许一根：切格、部件重建留下的中间态一律先摘掉，
-  // 否则会看到"一短一长"两根并排（短的那根是上一格没来得及收的）
-  const scope = (cell.closest?.('.tp-table-wrap') ?? document) as ParentNode
-  for (const node of scope.querySelectorAll('.tp-caret')) {
-    if (node.parentElement !== cell)
-      node.remove()
-  }
-  const existing = cell.querySelector?.('.tp-caret') as HTMLElement | null
-  if (existing)
-    return existing
-  const caret = document.createElement('div')
-  caret.className = 'tp-caret'
-  caret.setAttribute('aria-hidden', 'true')
-  caret.style.display = 'none'
-  cell.append(caret)
-  return caret
-}
-
-/**
- * 把光标条摆到折叠选区的位置。宽选（拖选高亮）时藏起来——那会儿该看选区色。
- * 空内容取不到矩形，退回格子的左内边距，保证永远有一根在闪。
- */
-function placeCaret(cell: HTMLElement): void {
-  const caret = caretOf(cell)
-  const selection = window.getSelection()
-  const style = getComputedStyle(cell)
-  const lineHeight = Number.parseFloat(style.lineHeight)
-  const height = lineHeight > 0 ? lineHeight : Math.max(cell.clientHeight - 12, 12)
-  const box = cell.getBoundingClientRect()
-
-  if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) {
-    caret.style.display = 'none'
-    return
-  }
-  const range = selection.getRangeAt(0)
-  if (!cell.contains(range.startContainer)) {
-    caret.style.display = 'none'
-    return
-  }
-  const rect = range.getClientRects()[0]
-  if (!rect) {
-    caret.style.display = 'block'
-    caret.style.left = `${Number.parseFloat(style.paddingLeft) || 0}px`
-    caret.style.top = `${Number.parseFloat(style.paddingTop) || 0}px`
-    caret.style.height = `${height}px`
-    return
-  }
-  caret.style.display = 'block'
-  caret.style.left = `${rect.left - box.left}px`
-  caret.style.top = `${rect.top - box.top}px`
-  // 高度一律按行高走，不跟随 range 的矩形——空格子或行尾的矩形只有几个像素高，
-  // 跟随就会出现"一根很短的竖条"（和正文那根对不上）
-  caret.style.height = `${height}px`
-}
-
 function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
   const wrapper = document.createElement('div')
   wrapper.className = 'tp-table-wrap'
@@ -511,16 +454,48 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
   scroller.append(table)
   wrapper.append(scroller)
 
+  /**
+   * 自绘光标：整张表只有一根，挂在 wrapper 上而不是格子里。
+   * 挂在格子里出过两种事故：格子重建时光标节点跟着走丢；失焦后没人收，留下"一短一长"两根。
+   */
+  const caret = document.createElement('div')
+  caret.className = 'tp-caret'
+  caret.setAttribute('aria-hidden', 'true')
+  caret.style.display = 'none'
+  wrapper.append(caret)
+
   /** 自绘光标的现场：只在格子有焦点时摆，每帧最多一次 */
   let caretFrame = 0
   let caretCell: HTMLElement | null = null
 
   const hideCaret = () => {
-    for (const el of cells) {
-      const caret = el.querySelector?.('.tp-caret') as HTMLElement | null
-      if (caret)
-        caret.style.display = 'none'
-    }
+    caret.style.display = 'none'
+  }
+
+  /**
+   * 把光标条挪到折叠选区的位置，坐标相对 wrapper（光标是 wrapper 的孩子）。
+   * 拿不到矩形就藏起来：宁可这一帧没有光标，也不要甩出一根贴在格子左上角的假光标。
+   */
+  const placeCaret = (cell: HTMLElement) => {
+    const selection = window.getSelection()
+    if (!selection || selection.rangeCount === 0 || !selection.isCollapsed)
+      return hideCaret()
+    const range = selection.getRangeAt(0)
+    if (!cell.contains(range.startContainer))
+      return hideCaret()
+    const rect = range.getClientRects()[0]
+    if (!rect)
+      return hideCaret()
+    const style = getComputedStyle(cell)
+    const lineHeight = Number.parseFloat(style.lineHeight)
+    const height = lineHeight > 0 ? lineHeight : Math.max(cell.clientHeight - 12, 12)
+    const box = wrapper.getBoundingClientRect()
+    caret.style.display = 'block'
+    caret.style.left = `${rect.left - box.left}px`
+    caret.style.top = `${rect.top - box.top}px`
+    // 高度一律按行高走，不跟随 range 的矩形——空格子或行尾的矩形只有几个像素高，
+    // 跟随就会出现"一根很短的竖条"（和正文那根对不上）
+    caret.style.height = `${height}px`
   }
 
   const scheduleCaret = (cell: HTMLElement) => {
@@ -534,10 +509,12 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
       const target = caretCell
       if (!target || !wrapper.isConnected || !wrapper.contains?.(target))
         return
-      // 焦点已经离开表格：别把光标画在失焦的格子上
+      // 焦点已经离开表格：收掉光标，别把一根旧的留在失焦的格子上
       const focus = document.activeElement
-      if (!focus || !wrapper.contains?.(focus))
+      if (!focus || !wrapper.contains?.(focus)) {
+        hideCaret()
         return
+      }
       placeCaret(target)
     })
   }

@@ -311,9 +311,8 @@ const taskRule: SpanRule = {
         return
       const state = task.done ? blockClass.taskDone : blockClass.taskTodo
       spans.push(styleLine(row, `${blockClass.ulist} md-li-${task.level} ${state}`))
-      spans.push(styleMark(row, task.markFrom, task.markTo, blockClass.ulistMark))
-      // 方框藏掉，复选框外观交给内核 CSS
-      spans.push(hideMark(row, task.boxFrom, task.boxTo, state))
+      // `- [ ] ` 整段一起藏：方框由内核 CSS 画在行首，留着 `-` 就会显示成"□ - 待办"
+      spans.push(hideMark(row, task.markFrom, Math.min(row.text.length, task.boxTo + 1), state))
     })
     return spans
   },

@@ -78,30 +78,47 @@ export const markdownTheme = EditorView.theme({
   },
   '.cm-margin-num:hover': { opacity: '1' },
 
-  /* 页边折叠三角：标题行才有，位置比行号更贴近正文，因为它伸向标题自己 */
+  /* 页边折叠三角：标题行才有，位置比行号更贴近正文，因为它伸向标题自己。
+     字形 9px 很小，但热区必须够大——1.9em×行高（约 30×30），点得到才算有入口。 */
   '.cm-fold-mark': {
     position: 'absolute',
-    left: '-1.9em',
-    top: '0.05em',
-    width: '1.2em',
-    textAlign: 'center',
-    fontFamily: 'var(--font-mono)',
-    fontSize: '9px',
-    lineHeight: '1.75',
+    left: '-30px',
+    top: '0',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    height: '30px',
+    borderRadius: '2px',
+    fontFamily: 'var(--font-sans)',
+    fontSize: '11px',
+    lineHeight: '1',
     color: 'var(--ink-faint)',
-    opacity: '0.3',
+    opacity: '0.5',
     cursor: 'pointer',
     userSelect: 'none',
-    transition: 'opacity var(--dur) var(--ease), color var(--dur) var(--ease)',
+    transition: 'opacity var(--dur) var(--ease), color var(--dur) var(--ease), background-color var(--dur) var(--ease)',
   },
-  '.cm-fold-mark:hover': { opacity: '1', color: 'var(--ink)' },
-  '.cm-fold-mark.is-folded': { opacity: '0.55' },
+  '.cm-fold-mark:hover': { opacity: '1', color: 'var(--ink)', backgroundColor: 'var(--hover)' },
+  '.cm-fold-mark.is-folded': { opacity: '0.68', color: 'var(--ink-soft)' },
+  /* 三角用 border 拼出来：任何字体、任何缩放都是清晰的实心三角 */
+  '.cm-fold-mark::before': {
+    content: '""',
+    width: '0',
+    height: '0',
+    borderLeft: '4.5px solid currentColor',
+    borderTop: '3.6px solid transparent',
+    borderBottom: '3.6px solid transparent',
+    transform: 'rotate(90deg)',
+    transition: 'transform var(--dur) var(--ease)',
+  },
+  '.cm-fold-mark.is-folded::before': { transform: 'rotate(0deg)' },
 
-  /* 折叠后的占位符：不给底色，只当一个安静的省略号 */
+  /* 折叠后的占位符：不给底色，只当一个安静的省略号（对比度够看得见就行） */
   '.cm-foldPlaceholder': {
     margin: '0 0.2em',
     padding: '0 0.2em',
-    color: 'var(--ink-faint)',
+    color: 'var(--ink-soft)',
     backgroundColor: 'transparent',
     border: 'none',
     fontFamily: 'var(--font-mono)',

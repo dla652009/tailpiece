@@ -52,7 +52,8 @@ class FoldMark extends WidgetType {
   toDOM(view: EditorView) {
     const el = document.createElement('span')
     el.className = this.folded ? 'cm-fold-mark is-folded' : 'cm-fold-mark'
-    el.textContent = this.folded ? '▸' : '▾'
+    // 三角用 CSS 画（border 拼），不依赖字体里有没有 ▸/▾——9px 的字形在 WebView2 里糊成一道横线
+    el.textContent = ''
     el.contentEditable = 'false'
     el.setAttribute('role', 'button')
     el.setAttribute('aria-expanded', String(!this.folded))
