@@ -390,6 +390,13 @@ function canMeasureCaret(): boolean {
 
 /** 自绘光标的取用：格子里没有就建一根（空 div，不影响 textContent） */
 function caretOf(cell: HTMLElement): HTMLElement {
+  // 同屏只许一根：切格、部件重建留下的中间态一律先摘掉，
+  // 否则会看到"一短一长"两根并排（短的那根是上一格没来得及收的）
+  const scope = (cell.closest?.('.tp-table-wrap') ?? document) as ParentNode
+  for (const node of scope.querySelectorAll('.tp-caret')) {
+    if (node.parentElement !== cell)
+      node.remove()
+  }
   const existing = cell.querySelector?.('.tp-caret') as HTMLElement | null
   if (existing)
     return existing
@@ -433,7 +440,9 @@ function placeCaret(cell: HTMLElement): void {
   caret.style.display = 'block'
   caret.style.left = `${rect.left - box.left}px`
   caret.style.top = `${rect.top - box.top}px`
-  caret.style.height = `${Math.min(height, rect.height || height)}px`
+  // 高度一律按行高走，不跟随 range 的矩形——空格子或行尾的矩形只有几个像素高，
+  // 跟随就会出现"一根很短的竖条"（和正文那根对不上）
+  caret.style.height = `${height}px`
 }
 
 function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
@@ -474,6 +483,8 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
     el.setAttribute('data-to', String(cell.to))
     // 边线与表头底色交给样式表（markdown.css 的 .tp-table-wrap 一段），这里只管内边距与对齐
     el.style.cssText = `padding:0.45em 0.8em; ${extra} text-align:${alignCss(block.align[index])};`
+    // 原生插入符走内联样式藏：`caret-color` 靠继承时会被 .cm-content 那层盖掉
+    el.style.caretColor = 'transparent'
     cells.push(el)
     return el
   }
@@ -635,6 +646,8 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
     if (!cell)
       return
     lastFocused = cell
+    // 给编辑器根节点打个标记，样式表据此藏掉 CM 那根（:has() 在 WebView2 里有时晚一拍）
+    wrapper.closest('.cm-editor')?.setAttribute('data-cell-focus', 'on')
     showSource(cell)
     watchSelection()
     scheduleCaret(cell)
@@ -660,6 +673,7 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
     }
     hideCaret()
     unwatchSelection()
+    wrapper.closest('.cm-editor')?.removeAttribute('data-cell-focus')
     // 焦点掉到 body 就没人接管插入符了（Esc 退出格子、点到表格外沿都会这样）。
     // 交还编辑器本体，正文光标才会重新画出来。
     if (document.activeElement === document.body)

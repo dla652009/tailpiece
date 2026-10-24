@@ -247,19 +247,22 @@
 }
 
 /* 焦点落进格子后，CM 那根 .cm-cursor 就停在表格左缘闪，看起来像两根。
-   整层藏掉——它此刻不该出现：正文光标要等格子失焦后才有意义。 */
-.cm-editor:has(.tp-cell:focus) .cm-cursorLayer {
+   整层藏掉——它此刻不该出现：正文光标要等格子失焦后才有意义。
+   两条判据并存：`:has()` 在 WebView2 里有时晚一拍，JS 打的 data-cell-focus 是兜底。 */
+.cm-editor:has(.tp-cell:focus) .cm-cursorLayer,
+.cm-editor[data-cell-focus='on'] .cm-cursorLayer {
   display: none;
 }
 
-/* 粗细与颜色对齐正文那根（theme.ts 里是 1.5px + --brand），
-   半个像素的负边距让它骑在字符边界上，而不是整根挂在右边。 */
+/* 粗细与画法都照搬正文那根：CM 的 base 主题是 `border-left: 1.2px` + `margin-left: -0.6px`，
+   我们写 1.5px 并同样用左侧描边而不是背景块——背景块会被抗锯齿算成 2px，看起来更粗。 */
 .tp-caret {
   position: absolute;
-  width: 1.5px;
-  margin-left: -0.75px;
-  background: var(--brand);
+  width: 0;
+  border-left: 1.5px solid var(--brand);
+  margin-left: -0.6px;
   pointer-events: none;
+  transform-origin: center center;
   animation: tp-cell-caret 0.56s ease-in-out infinite alternate;
 }
 
