@@ -426,8 +426,9 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
     el.setAttribute('data-to', String(cell.to))
     // 边线与表头底色交给样式表（markdown.css 的 .tp-table-wrap 一段），这里只管内边距与对齐
     el.style.cssText = `padding:0.45em 0.8em; ${extra} text-align:${alignCss(block.align[index])};`
-    // 原生插入符走内联样式藏：`caret-color` 靠继承时会被 .cm-content 那层盖掉
-    el.style.caretColor = 'transparent'
+    // 原生插入符统一交给样式表藏（markdown.css 那段 .cm-editor .cm-content .tp-table-wrap .tp-cell）。
+    // 不在这里写内联 `caret-color`：内联样式没有 `!important`，拼不过 CM 的
+    // `.cm-content :focus { caret-color: initial !important }`，写了也只是自我安慰。
     cells.push(el)
     return el
   }

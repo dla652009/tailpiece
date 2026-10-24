@@ -240,9 +240,14 @@
 
 /* 格子里的光标：原生插入符没法做动画，只能藏起来自己画一根。
    JS 那边把 .tp-caret 摆到选区位置，动画跟正文那根保持同一条曲线。
-   `!important` 是为了压住 `.cm-content` 那一层的继承；`*` 是为了盖住格子里的 span。 */
-.tp-cell,
-.tp-cell * {
+
+   **选择器必须写这么长**：CM 的 base 主题里有一条
+   `.cm-content :focus { caret-color: initial !important }`（专门给部件里的输入框用），
+   特异性 (0,3,0)。只写 `.tp-cell` 是 (0,1,0)，`!important` 拼到平局也输给它，
+   原生插入符就一直在格子焦点里闪——用户看到的两根光标，第二根就是它。
+   这里提到 (0,4,0) 才压得住；`*` 是为了盖住格子里的 span。 */
+.cm-editor .cm-content .tp-table-wrap .tp-cell,
+.cm-editor .cm-content .tp-table-wrap .tp-cell * {
   caret-color: transparent !important;
 }
 
