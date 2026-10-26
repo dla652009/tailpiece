@@ -310,17 +310,32 @@ function createCode(block: FenceBlock, ctx: WidgetContext): HTMLElement {
     if (!composing)
       commit()
   })
-  code.addEventListener('pointerdown', (event: PointerEvent) => {
+  /*
+   * 关键一步：`preventDefault()`。
+   * `.cm-content` 自己是 contenteditable，真实鼠标点下来时浏览器会把焦点交给它、
+   * CM 顺手把光标放到部件区间里——于是这一下点击被编辑器"吃掉"，
+   * 我们只是把 contenteditable 挂上却拿不到焦点（WebView2 上就是这个现象）。
+   * 先拦掉默认行为，再自己 focus 到 `<code>`。
+   */
+  const enterEdit = (event: MouseEvent): void => {
     if (wrap.getAttribute('data-editing') === '1')
       return
+    event.preventDefault()
     event.stopPropagation()
     wrap.setAttribute('data-editing', '1')
     code.setAttribute('contenteditable', 'plaintext-only')
+    // plaintext-only 是较新的值，万一不认就退回 true（粘贴时我们自己清洗）
+    if (!code.isContentEditable)
+      code.setAttribute('contenteditable', 'true')
     // 分色 span 要先摊平成纯文本，光标落点才准
     code.textContent = text()
     code.focus()
     placeCaret(code, event.clientX, event.clientY)
-  })
+  }
+
+  code.addEventListener('pointerdown', enterEdit)
+  // 兜底：个别环境只派发 mousedown（enterEdit 里有 data-editing 守卫，不会重复进）
+  code.addEventListener('mousedown', enterEdit)
   code.addEventListener('blur', () => {
     wrap.removeAttribute('data-editing')
     code.removeAttribute('contenteditable')
