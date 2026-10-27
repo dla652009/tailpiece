@@ -197,6 +197,12 @@ interface CodeState {
 const states = new WeakMap<HTMLElement, CodeState>()
 /** 语言下拉的实例：`update()` 里要调 `setLang`，`destroy` 时要关掉挂在 body 上的列表。 */
 const menus = new WeakMap<HTMLElement, LangMenu>()
+/**
+ * 每个代码框最近一次的解析结果。
+ * `create` 里的闭包会一直活着，但文档一改偏移就旧了——切语言是拿偏移做替换的，
+ * 用旧偏移就会替错位置、把围栏行和后面的内容吃掉，所以每次 `update()` 都把新块存进来。
+ */
+const blocks = new WeakMap<HTMLElement, FenceBlock>()
 
 /** 纯文本先上屏，分色 token 等语法文件下载完再替换——不阻塞输入，也不闪白。 */
 function paint(code: HTMLElement, text: string, lang: string): void {
@@ -348,8 +354,10 @@ function createCode(block: FenceBlock, ctx: WidgetContext): HTMLElement {
   const menu = createLangMenu({
     lang: block.lang,
     onChange: (lang) => {
-      const langFrom = block.from + block.indent + block.marker.length
-      const langTo = block.from + (block.lines[0]?.length ?? 0)
+      // 用最近一次 update 存下的块，而不是 create 那一刻的闭包值：文档改过之后偏移就不对了
+      const fresh = blocks.get(outer) ?? block
+      const langFrom = fresh.from + fresh.indent + fresh.marker.length
+      const langTo = fresh.from + (fresh.lines[0]?.length ?? 0)
       ctx.edit?.(langFrom, langTo, lang)
     },
   })
@@ -369,6 +377,7 @@ function createCode(block: FenceBlock, ctx: WidgetContext): HTMLElement {
   const state: CodeState = { lang: block.lang, from: range.from, to: range.to }
   states.set(outer, state)
   menus.set(outer, menu)
+  blocks.set(outer, block)
   // 部件被丢弃时（换文件、改结构）把挂在 body 上的列表一起收掉，否则会留一个孤儿节点
   ;(outer as HTMLElement & { __cleanup?: () => void }).__cleanup = () => menu.destroy()
   paint(code, block.body, block.lang)
@@ -501,6 +510,7 @@ function updateCode(dom: HTMLElement, view: EditorView, block: FenceBlock): bool
   if (!fresh)
     return false
 
+  blocks.set(dom, fresh)
   menus.get(dom)?.setLang(fresh.lang)
   const state = states.get(dom)
   if (state)
