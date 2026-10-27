@@ -14,18 +14,10 @@
   --mark: #8e3226;
 
   /* 代码高亮：Shiki 输出的是 var(--shiki-token-*)，颜色在这里定，
-     换主题不用重新跑高亮。只加两支墨：橄榄（字符串）、沿用朱（常量/数字）。 */
+     换主题不用重新跑高亮。只用三支墨：铁胆蓝（关键字/函数/类型）、
+     橄榄（字符串/正则）、朱（数字/常量/布尔），其余一律落回正文墨色。
+     变量名就是 Shiki CSS 变量主题的变量名，别自创。 */
   --syn-string: #4c6151;
-  --shiki-foreground: var(--ink);
-  --shiki-background: transparent;
-  --shiki-token-keyword: var(--brand);
-  --shiki-token-string: var(--syn-string);
-  --shiki-token-comment: var(--ink-faint);
-  --shiki-token-constant: var(--mark);
-  --shiki-token-function: var(--brand);
-  --shiki-token-parameter: var(--ink-soft);
-  --shiki-token-punctuation: var(--ink-soft);
-  --shiki-token-link: var(--brand);
 
   /* 选中：纸被淡墨洇湿一块。只换底色，正文颜色一律不动——选中不是反色 */
   --select: rgb(38 65 94 / 8%);
@@ -68,6 +60,45 @@
   :root {
     --measure-zh: min(var(--measure-user, 48em), calc(100vw - 3rem));
   }
+}
+
+/* Shiki 高亮的 CSS 变量映射。
+   必须写在 body 上而不是 :root：`var()` 是在声明所在的元素上求值的，
+   :root 只拿得到亮色令牌，夜墨的 --ink/--brand 在 body.dark 上，
+   映射得跟它们同层才能跟着主题翻。 */
+body {
+  --shiki-foreground: var(--ink);
+  --shiki-background: transparent;
+  --shiki-token-keyword: var(--brand);
+  --shiki-token-string: var(--syn-string);
+  --shiki-token-string-expression: var(--syn-string);
+  --shiki-token-regexp: var(--syn-string);
+  --shiki-token-escape: var(--syn-string);
+  --shiki-token-comment: var(--ink-faint);
+  /* 变量也常被 Shiki 归到 constant（实测 `greeting`/`console` 都落在这），
+     所以 constant 只能是正文墨色；数字/布尔另用朱色区分 */
+  --shiki-token-constant: var(--ink);
+  --shiki-token-number: var(--mark);
+  --shiki-token-boolean: var(--mark);
+  --shiki-token-function: var(--brand);
+  --shiki-token-class: var(--brand);
+  --shiki-token-tag: var(--brand);
+  --shiki-token-variable: var(--ink);
+  --shiki-token-variable-special: var(--mark);
+  --shiki-token-variable-language: var(--brand);
+  --shiki-token-variable-parameter: var(--ink-soft);
+  --shiki-token-parameter: var(--ink-soft);
+  --shiki-token-property: var(--ink);
+  --shiki-token-attribute: var(--ink-soft);
+  --shiki-token-operator: var(--ink-soft);
+  --shiki-token-punctuation: var(--ink-faint);
+  --shiki-token-link: var(--brand);
+  --shiki-token-annotation: var(--ink-faint);
+  --shiki-token-inserted: var(--syn-string);
+  --shiki-token-deleted: var(--mark);
+  --shiki-token-important: var(--mark);
+  --shiki-token-error: var(--mark);
+  --shiki-token-invalid: var(--mark);
 }
 
 body.dark {

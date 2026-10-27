@@ -60,29 +60,61 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 任务框：方框用整行 mark 的 ::before 画（[ ] 三个字符已被 hide 掉，
-   hide 是空 replace，不产生任何 DOM，所以不能挂在隐藏区间上画）。
-   未完成 = 空心方框；完成 = 实心方框 + 正文压暗划线。 */
-.md-task-todo::before,
-.md-task-done::before {
-  content: '';
-  display: inline-block;
-  width: 0.72em;
-  height: 0.72em;
-  margin-right: 0.5em;
-  vertical-align: -0.06em;
-  border: 1px solid var(--ink-faint);
+/* 任务勾选框：渲染态里是一枚真能点的方框（部件，见 editor/widgets/task.ts）。
+   尺寸跟着正文字号走，一律 em；圆角只取发丝级那枚令牌，别在正文里出现圆润的控件。
+   未完成 = 空框；完成 = 墨色实底 + 一道纸色的勾，正文压暗划线。 */
+.tp-task-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 0.88em;
+  height: 0.88em;
+  margin-right: 0.42em;
+  vertical-align: -0.09em;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-ctl);
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
 }
 
-.md-task-done::before {
-  background: var(--brand);
+.tp-task-box svg {
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.tp-task-box svg path {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tp-task-box:hover {
+  border-color: var(--ink-soft);
+  background: var(--hover);
+}
+
+.tp-task-box-done {
   border-color: var(--brand);
+  background: var(--brand);
+}
+
+.tp-task-box-done svg {
+  opacity: 1;
+}
+
+.tp-task-box-done:hover {
+  border-color: var(--brand);
+  background: var(--brand);
 }
 
 .md-task-done {
   color: var(--ink-faint);
   text-decoration: line-through;
-  text-decoration-color: var(--rule);
+  text-decoration-color: var(--ink-faint);
 }
 
 /* 分割线：把 `---` 三个字符涂透明，再用一道 1px 细线顶替它。
@@ -105,28 +137,28 @@
 }
 
 /* 围栏代码块：围栏行（md-fence）与块内行（md-codeblock）共用一套外观。
-   纵向 padding 只影响绘制、不影响行盒高度（行内元素的上下 padding 不参与排版），
-   所以相邻行的底色能拼成连续的一片，中间不留缝。 */
-.md-fence,
-.md-codeblock {
+   这两个类是贴在本行上的行级 class：上下留白撑在行盒里，底色和可点区域完全重合。
+   若改回行内 mark，垂直 padding 不参与排版——底色会比行盒高出一截，
+   点到底色下半截就聚焦不到，得往上点一点才有光标。 */
+.cm-line.md-fence,
+.cm-line.md-codeblock {
   font-family: var(--font-mono);
   font-size: 0.92em;
   background: var(--wash);
   padding: 0.45em 0;
 }
 
-.md-fence {
+.cm-line.md-fence {
   color: var(--ink-faint);
 }
 
-.md-codeblock {
+.cm-line.md-codeblock {
   color: var(--ink);
 }
 
-/* 块首/块尾各补半格横向留白；用 :first-child 不成立（每行都是独立 mark），
-   所以横向 padding 直接给满行，靠 font-mono 的自然缩进读起来是齐的。 */
-.md-fence,
-.md-codeblock {
+/* 块首/块尾各补半格横向留白，靠 font-mono 的自然缩进读起来是齐的。 */
+.cm-line.md-fence,
+.cm-line.md-codeblock {
   padding-left: 0.9em;
   padding-right: 0.9em;
 }
@@ -298,26 +330,77 @@
 }
 
 /* 围栏代码块：一块有边的"代码纸"，右上角一枚语言选择器。
-   代码块是少数允许有容器的地方——它本来就是内嵌的另一页。 */
+   代码块是少数允许有容器的地方——它本来就是内嵌的另一页。
+
+   块间距挂在外层 .tp-code-outer 的 padding 上，不用 margin：block 部件的高度由 CM 量
+   rect 得来，垂直 margin 不计入高度，写成 margin 会让代码块之后每一行的坐标整体偏移
+   ——表现就是"点不中该行、得点偏上一点才有光标"。 */
+.tp-code-outer {
+  padding: 0.4em 0;
+}
+
 .tp-code {
-  margin: 0.4em 0;
+  position: relative;
   border: 1px solid var(--rule);
+  border-radius: 4px;
   background: var(--wash);
+  /* 圆角要裁掉子元素的方角，滚动仍交给里面的 pre */
+  overflow: hidden;
 }
 
 .tp-code-bar {
   display: flex;
-  justify-content: flex-end;
-  padding: 4px 8px 0;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 0;
+}
+
+/* 语言缩写当图标：不引图标集，2–3 个字母就够认 */
+.tp-code-chip {
+  min-width: 22px;
+  padding: 1px 4px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-ctl);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: var(--ink-faint);
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.tp-code:hover .tp-code-chip {
+  color: var(--ink-soft);
+  border-color: var(--line-strong);
+}
+
+.tp-code-lang-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-faint);
+  transition: color var(--dur) var(--ease);
+}
+
+/* 自绘的下箭头：颜色跟着主题走，不引背景图 */
+.tp-code-lang-wrap::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin: -3px 0 0 -9px;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: rotate(45deg);
+  pointer-events: none;
 }
 
 .tp-code-lang {
-  padding: 2px 4px;
+  padding: 2px 14px 2px 4px;
   font-family: var(--font-sans);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--ink-faint);
-  text-transform: lowercase;
   appearance: none;
   cursor: pointer;
   background: transparent;
@@ -329,6 +412,10 @@
 .tp-code-lang:focus-visible {
   color: var(--ink);
   outline: none;
+}
+
+.tp-code:hover .tp-code-lang-wrap {
+  color: var(--ink-soft);
 }
 
 .tp-code-body {
@@ -351,8 +438,26 @@
 .tp-code-body code[contenteditable] {
   display: block;
   min-height: 1em;
-  caret-color: var(--brand);
   outline: none;
+}
+
+/* 原生插入符要藏掉：它在 <pre> 里会按整块高度画，而且做不了展开动画。
+   特异性 (0,4,0) 是为了压过 CM 的 `.cm-content :focus { caret-color: initial !important }`。 */
+.cm-editor .cm-content .tp-code-body code,
+.cm-editor .cm-content .tp-code-body code * {
+  caret-color: transparent !important;
+}
+
+/* 自绘光标：位置跟选区走，高度固定一行，跟正文那根用同一条曲线 */
+.tp-code-caret {
+  display: none;
+  position: absolute;
+  width: 0;
+  border-left: 1.5px solid var(--brand);
+  margin-left: -0.6px;
+  pointer-events: none;
+  transform-origin: center center;
+  animation: tp-cell-caret 0.56s ease-in-out infinite alternate;
 }
 
 /* 正在编辑的代码框：边框压深一档，告诉用户"这块现在是活的" */

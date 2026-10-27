@@ -213,12 +213,25 @@ test('代码部件：结构、空正文占位、改语言只替换 info 段', ()
   const span = scan(doc)[0]
   const dom = span.create(ctx) as unknown as FakeEl
 
-  assert.equal(dom.className, 'tp-code')
-  const bar = (dom.firstElementChild ?? null) as FakeEl | null
-  const pre = (dom.lastElementChild ?? null) as FakeEl | null
+  assert.equal(dom.className, 'tp-code-outer')
+  const wrap = (dom.firstElementChild ?? null) as FakeEl | null
+  assert.ok(wrap)
+  assert.equal(wrap.className, 'tp-code')
+  const bar = (wrap.firstElementChild ?? null) as FakeEl | null
+  const pre = (wrap.children[1] ?? null) as FakeEl | null
   assert.ok(bar)
   assert.ok(pre)
-  const select = (bar.firstElementChild ?? null) as FakeEl | null
+  // 自绘光标挂在 wrap 上，位置由 JS 按选区算
+  assert.equal((wrap.lastElementChild as FakeEl).className, 'tp-code-caret')
+  // 语言缩写当图标：`javascript` → `JS`
+  const chip = (bar.firstElementChild ?? null) as FakeEl | null
+  assert.ok(chip)
+  assert.equal(chip.className, 'tp-code-chip')
+  assert.equal(chip.textContent, 'JS')
+  const langWrap = (bar.children[1] ?? null) as FakeEl | null
+  assert.ok(langWrap)
+  assert.equal(langWrap.className, 'tp-code-lang-wrap')
+  const select = (langWrap.firstElementChild ?? null) as FakeEl | null
   const code = (pre.firstElementChild ?? null) as FakeEl | null
   assert.ok(select)
   assert.ok(code)
@@ -233,11 +246,15 @@ test('代码部件：结构、空正文占位、改语言只替换 info 段', ()
   select.value = 'python'
   select.fire('change')
   assert.deepEqual(edits, [[3, 5, 'python']])
+  // 换语言时缩写信标跟着换
+  assert.equal(chip.textContent, 'PY')
 
   const empty = parseFenceBlock(ctxOf(docOf(['```text', '```'])), 0)
   assert.ok(empty)
   const emptyDom = scan(docOf(['```text', '```']))[0].create(ctx) as unknown as FakeEl
-  const emptyCode = (emptyDom.lastElementChild?.firstElementChild ?? null) as FakeEl | null
+  const emptyPre = (emptyDom.firstElementChild?.children[1] ?? null) as FakeEl | null
+  assert.ok(emptyPre)
+  const emptyCode = (emptyPre.firstElementChild ?? null) as FakeEl | null
   assert.ok(emptyCode)
   assert.equal(emptyCode.textContent, '\u200B')
 })
@@ -252,11 +269,14 @@ test('代码部件：update 按新文档重画正文与语言', () => {
   const next = EditorState.create({ doc: docOf(['```python', 'b + 1', '```']) })
   const handled = span.update?.(dom as unknown as HTMLElement, { state: next } as unknown as EditorView)
   assert.equal(handled, true)
-  const bar = (dom.firstElementChild ?? null) as FakeEl | null
-  const pre = (dom.lastElementChild ?? null) as FakeEl | null
+  const wrap = (dom.firstElementChild ?? null) as FakeEl | null
+  assert.ok(wrap)
+  const bar = (wrap.firstElementChild ?? null) as FakeEl | null
+  const pre = (wrap.children[1] ?? null) as FakeEl | null
   assert.ok(bar)
   assert.ok(pre)
-  assert.equal((bar.firstElementChild as FakeEl).value, 'python')
+  assert.equal((bar.lastElementChild?.firstElementChild as FakeEl).value, 'python')
+  assert.equal((bar.firstElementChild as FakeEl).textContent, 'PY')
   assert.equal((pre.firstElementChild as FakeEl).textContent, 'b + 1')
 })
 
