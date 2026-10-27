@@ -107,6 +107,32 @@ export function createLangMenu(options: {
   menu.setAttribute('role', 'listbox')
   menu.hidden = true
 
+  // 框内搜索：35 种语言靠滚动找太慢，输入几个字母就能收窄
+  const search = document.createElement('input')
+  search.type = 'text'
+  search.className = 'tp-lang-search'
+  search.placeholder = '搜索语言'
+  search.spellcheck = false
+  search.setAttribute('aria-label', '搜索语言')
+
+  const list = document.createElement('div')
+  list.className = 'tp-lang-list'
+
+  const empty = document.createElement('div')
+  empty.className = 'tp-lang-empty'
+  empty.textContent = '没有匹配'
+
+  menu.append(search, list, empty)
+
+  interface Row {
+    el: HTMLButtonElement
+    value: string
+    /** 参与搜索的文本：语言名 + 别名 + 缩写 */
+    key: string
+  }
+
+  const rows: Row[] = []
+
   const drawTrigger = (): void => {
     btn.replaceChildren(iconNode(current))
     const name = document.createElement('span')
@@ -119,17 +145,41 @@ export function createLangMenu(options: {
     btn.title = '切换代码语言'
   }
 
-  // 单测里的假 DOM 没有选择器引擎，这里做一次存在性判断即可（真机上永远是函数）
-  const items = (): HTMLElement[] =>
-    typeof menu.querySelectorAll === 'function'
-      ? Array.from(menu.querySelectorAll<HTMLElement>('.tp-lang-item'))
-      : []
+  const visible = (): number[] => rows.reduce<number[]>((acc, row, index) => {
+    if (!row.el.hidden)
+      acc.push(index)
+    return acc
+  }, [])
 
   const paintActive = (): void => {
-    items().forEach((item, index) => {
-      item.classList.toggle('is-active', index === active)
-      item.setAttribute('aria-selected', String(item.dataset.lang === current))
+    rows.forEach((row, index) => {
+      row.el.classList.toggle('is-active', index === active)
+      row.el.setAttribute('aria-selected', String(row.value === current))
     })
+  }
+
+  // 过滤之后光标要落在第一条可见项上，否则回车会选中一条被藏起来的行
+  const applyFilter = (): void => {
+    const query = search.value.trim().toLowerCase()
+    rows.forEach((row) => {
+      row.el.hidden = query !== '' && !row.key.includes(query)
+    })
+    const shown = visible()
+    empty.hidden = shown.length > 0
+    list.hidden = shown.length === 0
+    active = shown[0] ?? -1
+    paintActive()
+  }
+
+  const move = (step: number): void => {
+    const shown = visible()
+    if (shown.length === 0)
+      return
+    const at = shown.indexOf(active)
+    const next = at < 0 ? (step > 0 ? 0 : shown.length - 1) : (at + step + shown.length) % shown.length
+    active = shown[next]
+    paintActive()
+    rows[active]?.el.scrollIntoView({ block: 'nearest' })
   }
 
   const place = (): void => {
@@ -154,13 +204,22 @@ export function createLangMenu(options: {
     menu.remove()
     btn.setAttribute('aria-expanded', 'false')
     window.removeEventListener('pointerdown', onOutside, true)
-    window.removeEventListener('scroll', close, true)
+    window.removeEventListener('scroll', onScroll, true)
     window.removeEventListener('resize', close)
   }
 
   function onOutside(event: Event): void {
-    const target = event.target as Node | null
-    if (target && (menu.contains(target) || btn.contains(target)))
+    const target = event.target
+    if (target instanceof Node && (menu.contains(target) || btn.contains(target)))
+      return
+    close()
+  }
+
+  // 页面滚动要收起来，但列表自己滚动（overflow-y）不能算——否则滚一下就没了。
+  // 注意 target 可能不是 Node（比如派发在 window 上的事件），直接调 contains 会抛 TypeError
+  function onScroll(event: Event): void {
+    const target = event.target
+    if (target instanceof Node && menu.contains(target))
       return
     close()
   }
@@ -178,35 +237,39 @@ export function createLangMenu(options: {
     if (open)
       return
     open = true
-    menu.replaceChildren(...CODE_LANGS.map((item) => {
-      const row = document.createElement('button')
-      row.type = 'button'
-      row.className = 'tp-lang-item'
-      row.dataset.lang = item.value
-      row.setAttribute('role', 'option')
-      const name = document.createElement('span')
-      name.className = 'tp-lang-name'
-      name.textContent = item.label
-      row.append(iconNode(item.value), name, checkNode())
-      row.addEventListener('click', () => pick(item.value))
-      return row
-    }))
+    if (rows.length === 0) {
+      for (const item of CODE_LANGS) {
+        const row = document.createElement('button')
+        row.type = 'button'
+        row.className = 'tp-lang-item'
+        row.setAttribute('role', 'option')
+        const name = document.createElement('span')
+        name.className = 'tp-lang-name'
+        name.textContent = item.label
+        row.append(iconNode(item.value), name, checkNode())
+        row.addEventListener('click', () => pick(item.value))
+        list.append(row)
+        rows.push({ el: row, value: item.value, key: `${item.label} ${item.value} ${shortLang(item.value)}`.toLowerCase() })
+      }
+    }
+    search.value = ''
     menu.hidden = false
     document.body.append(menu)
+    applyFilter()
     place()
-    active = CODE_LANGS.findIndex(item => item.value === current)
-    paintActive()
     btn.setAttribute('aria-expanded', 'true')
+    search.focus({ preventScroll: true })
     window.addEventListener('pointerdown', onOutside, true)
-    window.addEventListener('scroll', close, true)
+    window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', close)
   }
 
   btn.addEventListener('click', () => (open ? close() : openMenu()))
 
   // 键盘：← → 之类留给正文，这里只管展开、上下选、回车确认、Esc 收起
-  btn.addEventListener('keydown', (event: KeyboardEvent) => {
+  const onKey = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {
+      event.preventDefault()
       close()
       return
     }
@@ -219,20 +282,25 @@ export function createLangMenu(options: {
     }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      const step = event.key === 'ArrowDown' ? 1 : -1
-      active = (active + step + CODE_LANGS.length) % CODE_LANGS.length
-      paintActive()
-      items()[active]?.scrollIntoView({ block: 'nearest' })
+      move(event.key === 'ArrowDown' ? 1 : -1)
       return
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
-      pick(CODE_LANGS[active]?.value ?? current)
+      // 搜索框里回车：先按精确/前缀匹配挑一条，再不行才用当前高亮
+      pick(rows[active]?.value ?? current)
       return
     }
     if (event.key === 'Tab')
       close()
-  })
+  }
+
+  btn.addEventListener('keydown', onKey)
+  search.addEventListener('keydown', onKey)
+  search.addEventListener('input', applyFilter)
+  // 搜索框里的按键交给 input 自己，别让编辑器抢（也顺手挡掉 CM 的点击命中）
+  for (const type of ['pointerdown', 'mousedown', 'click', 'keydown'])
+    search.addEventListener(type, event => event.stopPropagation())
 
   // 别让 CM 把操作条上的点击当成"点进正文"
   for (const type of ['pointerdown', 'mousedown'])
