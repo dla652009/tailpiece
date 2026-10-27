@@ -300,6 +300,9 @@ class FakeEl {
     node.text = String(text)
     return node
   },
+  // 表格在 mousedown 期间会挂一个一次性 mouseup 收尾，假 DOM 给两个空实现即可
+  addEventListener: () => {},
+  removeEventListener: () => {},
 }
 
 const sleep = () => new Promise(resolve => setTimeout(resolve, 0))

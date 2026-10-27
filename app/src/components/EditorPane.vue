@@ -16,6 +16,7 @@ import { createEditorExtensions } from '../editor/setup'
 import { codeWidgetRules } from '../editor/widgets/code'
 import { imageWidgetRules, setImageSrcResolver } from '../editor/widgets/image'
 import { tableWidgetRules } from '../editor/widgets/table'
+import { taskWidgetRules } from '../editor/widgets/task'
 import { isTauri } from '../lib/ipc'
 import { createImagePasteExtension } from '../lib/paste'
 import FindBar from './FindBar.vue'
@@ -83,7 +84,7 @@ function buildExtensions(): Extension[] {
     createDecoratorExtension({
       mode: viewMode.value,
       spans: [...blockSpanRules, ...inlineSpanRules, ...tailSpanRules],
-      widgets: imageWidgetRules,
+      widgets: [...imageWidgetRules, ...taskWidgetRules],
       blockRanges: blockLayer.ranges,
     }),
     // 粘贴图片：落盘到文档同级 assets/ 再插入相对路径；未保存的文档直接放弃

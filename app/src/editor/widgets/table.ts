@@ -316,6 +316,23 @@ function showSource(el: HTMLElement): void {
 }
 
 /**
+ * 换完 DOM 之后把落点补回到鼠标处。
+ * 浏览器按坐标落点是在 mousedown 的默认动作里做的，若它这次算空（点在了刚被删掉的节点上），
+ * 手动补一个；算得出来也没关系，随后的默认动作会覆盖这里。
+ */
+function placeCaretAtPoint(el: HTMLElement, x: number, y: number): void {
+  const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null }
+  const range = doc.caretRangeFromPoint?.(x, y)
+  if (!range || !el.contains(range.startContainer))
+    return
+  const selection = window.getSelection()
+  if (!selection)
+    return
+  selection.removeAllRanges()
+  selection.addRange(range)
+}
+
+/**
  * 把一份解析结果刷到 DOM 上：区间一律重算，内容只刷不在编辑中的格子。
  * 返回 false 表示结构对不上（行列变了），交给内核重建。
  */
@@ -391,8 +408,10 @@ function canMeasureCaret(): boolean {
 function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
   const wrapper = document.createElement('div')
   wrapper.className = 'tp-table-wrap'
-  // 操作条绝对定位在表格右上角，wrapper 得是定位基准
-  wrapper.style.cssText = 'display:block; position:relative; margin:0.6em 0; max-width:100%;'
+  // 操作条绝对定位在表格右上角，wrapper 得是定位基准。
+  // 垂直间距用 padding 不用 margin：block 部件的高度由 CM 量 rect 得来，margin 不计入，
+  // 一旦写成 margin，表格之后的行坐标整体偏移。
+  wrapper.style.cssText = 'display:block; position:relative; padding:0.6em 0; box-sizing:border-box; max-width:100%;'
   wrapper.tabIndex = 0
 
   // 宽表不该撑破版心：横向滚动放内层，wrapper 自己开滚动会把操作条裁掉
@@ -410,6 +429,11 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
   let hoverCell: HTMLElement | null = null
   /** 最后聚焦过的格子：activeElement 不可靠时兜底 */
   let lastFocused: HTMLElement | null = null
+  /** 鼠标正按在某个格子上：这期间焦点挪动是正常的，失焦处理器别把焦点递给正文 */
+  let pointerInTable = false
+  const releasePointer = () => {
+    pointerInTable = false
+  }
 
   const cellOf = (target: EventTarget | null): HTMLElement | null => {
     const el = target as HTMLElement | null
@@ -635,9 +659,22 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
   // 绝不能 preventDefault——拦了就选不了字（上一轮的坑）。
   wrapper.addEventListener('mousedown', (event) => {
     const cell = cellOf(event.target)
-    if (!cell || cell === document.activeElement || cell.getAttribute('data-editing') === '1')
+    if (!cell)
       return
+    // 表格内部的这一下点击期间，焦点会从 .cm-content 往格子上迁；
+    // 期间的 focusout 不许抢正文（见下面的 focusout）
+    if (!pointerInTable)
+      document.addEventListener('mouseup', releasePointer, { capture: true, once: true })
+    pointerInTable = true
+    if (cell === document.activeElement || cell.getAttribute('data-editing') === '1')
+      return
+    // 换源码会把格子的整棵子树删掉重建，浏览器原本要落的那个点随之失效，
+    // 焦点就滑到 .cm-content 上、CM 顺手把光标恢复成“上次表格外的那一行”。
+    // 换完立刻把焦点钉在格子上，落点交给浏览器在源码态上重算。
+    // 教训同 docs/笔记.md 里代码块那条：部件里点不动，永远是焦点被 .cm-content 抢了。
     showSource(cell)
+    cell.focus({ preventScroll: true })
+    placeCaretAtPoint(cell, event.clientX, event.clientY)
   })
 
   // 失焦：收首尾空白、清"正在输入"标记、回渲染态、收起光标
@@ -654,7 +691,9 @@ function createTable(block: TableBlock, ctx: WidgetContext): HTMLElement {
     wrapper.closest('.cm-editor')?.removeAttribute('data-cell-focus')
     // 焦点掉到 body 就没人接管插入符了（Esc 退出格子、点到表格外沿都会这样）。
     // 交还编辑器本体，正文光标才会重新画出来。
-    if (document.activeElement === document.body)
+    // 但鼠标正按在格子上时不能抢：那一刻焦点正在 .cm-content 与格子之间迁移，
+    // 抢一次就变成“点格子却把光标送回了表格外的那一行”。
+    if (!pointerInTable && document.activeElement === document.body)
       EditorView.findFromDOM(wrapper)?.focus()
   })
 

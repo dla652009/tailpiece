@@ -220,14 +220,14 @@ function matchOl(text: string): ListMatch | null {
   return { indent, level: listLevel(indent), markFrom: at, markTo: i + 1, contentStart: i + 2 }
 }
 
-interface TaskMatch extends ListMatch {
+export interface TaskMatch extends ListMatch {
   boxFrom: number
   boxTo: number
   done: boolean
 }
 
-/** 任务列表：无序符号后紧跟 `[ ]` / `[x]` / `[X]` */
-function matchTask(text: string): TaskMatch | null {
+/** 任务列表：无序符号后紧跟 `[ ]` / `[x]` / `[X]`。勾选框部件也要用它，故导出 */
+export function matchTask(text: string): TaskMatch | null {
   const ul = matchUl(text)
   if (!ul)
     return null
@@ -246,9 +246,11 @@ const fenceRule: SpanRule = {
     const zones = classifyRows(ctx.rows)
     const spans: Span[] = []
     ctx.rows.forEach((row, i) => {
-      // 围栏内的行只贴 md-codeblock（含空行，否则代码块中间露白缝）
+      // 围栏内的行只贴 md-codeblock（含空行，否则代码块中间露白缝）。
+      // 用行级 class 而不是行内 mark：上下留白必须撑在行盒上。行内元素的垂直 padding
+      // 不参与排版，底色会比可点区域高出一截，点下半截就聚焦不到。
       if (zones[i] === 'inside') {
-        spans.push(styleLine(row, blockClass.codeblock))
+        spans.push(lineMark(row, blockClass.codeblock))
         return
       }
       if (zones[i] !== 'fence')
@@ -256,7 +258,7 @@ const fenceRule: SpanRule = {
       const run = fenceRunAt(row.text)
       if (!run)
         return
-      spans.push(styleLine(row, blockClass.fence))
+      spans.push(lineMark(row, blockClass.fence))
       // 语言标记（含前导空格）藏掉，围栏字符本身留着
       if (run.end < row.text.length)
         spans.push(hideMark(row, run.end, row.text.length))
@@ -311,8 +313,11 @@ const taskRule: SpanRule = {
         return
       const state = task.done ? blockClass.taskDone : blockClass.taskTodo
       spans.push(styleLine(row, `${blockClass.ulist} md-li-${task.level} ${state}`))
-      // `- [ ] ` 整段一起藏：方框由内核 CSS 画在行首，留着 `-` 就会显示成"□ - 待办"
-      spans.push(hideMark(row, task.markFrom, Math.min(row.text.length, task.boxTo + 1), state))
+      // 只藏 `- `，`[ ]` 三个字符留给勾选框部件接管（它要可点，藏了就点不到了）
+      spans.push(hideMark(row, task.markFrom, task.boxFrom, state))
+      // 方括号后那个空格一并藏掉：框与正文的间距统一交给部件的 margin，不叠两个空白
+      if (row.text[task.boxTo] === ' ' || row.text[task.boxTo] === '\t')
+        spans.push(hideMark(row, task.boxTo, task.boxTo + 1))
     })
     return spans
   },

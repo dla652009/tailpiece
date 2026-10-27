@@ -122,7 +122,9 @@ export function setImageSrcResolver(fn: ImageSrcResolver | null): void {
 
 function createImage(ref: ImageRef, ctx: WidgetContext): HTMLElement {
   const wrapper = document.createElement('div')
-  wrapper.style.cssText = 'display:block; margin:0.6em 0; max-width:100%;'
+  // 块级部件的垂直间距必须用 padding：CM 用 rect 量高度，margin 不计入，
+  // 写成 margin 会让部件之后每一行的坐标都偏（点不中、得点偏上）。
+  wrapper.style.cssText = 'display:block; padding:0.6em 0; box-sizing:border-box; max-width:100%;'
 
   // 点图片 = 回到这行源码，换图改路径都走源码
   wrapper.addEventListener('mousedown', (event) => {

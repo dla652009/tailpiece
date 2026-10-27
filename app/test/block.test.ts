@@ -125,17 +125,20 @@ test('有序列表边界：小数点、缺空格、数字过长都不匹配', ()
   assert.deepEqual(marksOf('block-olist', '1234567890. 十位'), [])
 })
 
-test('任务列表：未完成藏 [ ]，贴 md-task-todo', () => {
+test('任务列表：未完成藏 `- ` 与框后空白，贴 md-task-todo', () => {
+  // `[ ]` 不再藏：它由勾选框部件接管（可点），规则只负责把 `- ` 和框后的空格收掉
   assert.deepEqual(marksOf('block-task', '- [ ] 待办'), [
     'style:md-li md-li-1 md-task-todo:- [ ] 待办',
-    'hide:md-task-todo:- [ ] ',
+    'hide:md-task-todo:- ',
+    'hide:-: ',
   ])
 })
 
-test('任务列表：已完成藏 [x] / [X]，贴 md-task-done', () => {
+test('任务列表：已完成藏 `- ` / `* `，贴 md-task-done', () => {
   assert.deepEqual(marksOf('block-task', '- [x] 已办'), [
     'style:md-li md-li-1 md-task-done:- [x] 已办',
-    'hide:md-task-done:- [x] ',
+    'hide:md-task-done:- ',
+    'hide:-: ',
   ])
   assert.deepEqual(marksOf('block-task', '* [X] 大写')[0], 'style:md-li md-li-1 md-task-done:* [X] 大写')
 })
@@ -166,10 +169,10 @@ test('分割线边界：少于 3 个、混字符、缩进 4 空格都不算', ()
 
 test('围栏：语言标记藏掉，围栏行贴 md-fence', () => {
   assert.deepEqual(marksOf('block-fence', '```js\nlet a = 1\n```'), [
-    'style:md-fence:```js',
+    'line:md-fence:```js',
     'hide:-:js',
-    'style:md-codeblock:let a = 1',
-    'style:md-fence:```',
+    'line:md-codeblock:let a = 1',
+    'line:md-fence:```',
   ])
   assert.deepEqual(marksOf('block-fence', '``` js')[1], 'hide:-: js')
   assert.deepEqual(marksOf('block-fence', '~~~py\nx\n~~~')[1], 'hide:-:py')
@@ -200,9 +203,9 @@ test('围栏行不带 md-codeblock，内部行不带 md-fence', () => {
 
 test('围栏未闭合：后面所有行都算围栏内', () => {
   assert.deepEqual(marksOf('block-fence', '```\n- a\n1. b'), [
-    'style:md-fence:```',
-    'style:md-codeblock:- a',
-    'style:md-codeblock:1. b',
+    'line:md-fence:```',
+    'line:md-codeblock:- a',
+    'line:md-codeblock:1. b',
   ])
 })
 

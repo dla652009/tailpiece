@@ -138,10 +138,13 @@ class SpanWidget extends WidgetType {
   }
 
   override eq(other: WidgetType): boolean {
+    // signature 必须参与判等：勾选框这类部件区间长度不变、只有内容变了（`[ ]`→`[x]`），
+    // 不看签名就会复用旧 DOM，界面停在原状态
     return other instanceof SpanWidget
       && other.span.create === this.span.create
       && other.span.from === this.span.from
       && other.span.to === this.span.to
+      && other.span.signature === this.span.signature
   }
 
   override get estimatedHeight(): number {
@@ -155,7 +158,11 @@ class SpanWidget extends WidgetType {
       view.dispatch({ selection: { anchor }, scrollIntoView: true, userEvent: 'select' })
       view.focus()
     }
-    const element = this.span.create({ from, to, activate })
+    // 最小替换，不碰选区：勾选框这类部件点一下只改文档，光标不该跟着跳
+    const edit = (editFrom: number, editTo: number, text: string): void => {
+      view.dispatch({ changes: { from: editFrom, to: editTo, insert: text } })
+    }
+    const element = this.span.create({ from, to, activate, edit })
     element.classList.add('cm-decorate-widget')
     return element
   }
