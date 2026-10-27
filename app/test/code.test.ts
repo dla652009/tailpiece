@@ -10,7 +10,8 @@ import assert from 'node:assert/strict'
 // eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
 import { EditorState } from '@codemirror/state'
-import { CODE_LANGS, normLang } from '../src/editor/widgets/code-lang.ts'
+
+import { normLang } from '../src/editor/widgets/code-lang.ts'
 import { bodyRange, codeWidgetRules, parseFenceBlock } from '../src/editor/widgets/code.ts'
 
 type Listener = (event: FakeEvent) => void
@@ -86,6 +87,13 @@ class FakeEl {
 
 globalThis.document = {
   createElement: () => new FakeEl(),
+  // 图标是 SVG，lang-menu 用 createElementNS 造；列表挂 body 只在展开时才用，单测不碰
+  createElementNS: (_ns: string, tag: string) => {
+    const el = new FakeEl()
+    el.className = tag
+    return el
+  },
+  body: new FakeEl(),
 } as unknown as Document
 
 /** 内核扫行时会递进来的东西：可见行 + 文档总长。 */
@@ -223,31 +231,27 @@ test('代码部件：结构、空正文占位、改语言只替换 info 段', ()
   assert.ok(pre)
   // 自绘光标挂在 wrap 上，位置由 JS 按选区算
   assert.equal((wrap.lastElementChild as FakeEl).className, 'tp-code-caret')
-  // 语言缩写当图标：`javascript` → `JS`
-  const chip = (bar.firstElementChild ?? null) as FakeEl | null
-  assert.ok(chip)
-  assert.equal(chip.className, 'tp-code-chip')
-  assert.equal(chip.textContent, 'JS')
-  const langWrap = (bar.children[1] ?? null) as FakeEl | null
-  assert.ok(langWrap)
-  assert.equal(langWrap.className, 'tp-code-lang-wrap')
-  const select = (langWrap.firstElementChild ?? null) as FakeEl | null
-  const code = (pre.firstElementChild ?? null) as FakeEl | null
-  assert.ok(select)
-  assert.ok(code)
   assert.equal(bar.className, 'tp-code-bar')
-  assert.equal(select.className, 'tp-code-lang')
-  assert.equal(select.getAttribute('aria-label'), '代码语言')
-  assert.equal(select.value, 'javascript')
-  assert.equal(select.children.length, CODE_LANGS.length)
+  // 语言选择：触发器 = 官方图标 + 语言名 + 三角，由 createLangMenu 造
+  const langHost = (bar.firstElementChild ?? null) as FakeEl | null
+  assert.ok(langHost)
+  assert.equal(langHost.className, 'tp-lang')
+  const trigger = (langHost.firstElementChild ?? null) as FakeEl | null
+  assert.ok(trigger)
+  assert.equal(trigger.className, 'tp-lang-btn')
+  assert.equal(trigger.getAttribute('aria-haspopup'), 'listbox')
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+  // javascript 有官方图标 → 走 svg，不走缩写降级
+  assert.equal((trigger.firstElementChild as FakeEl).getAttribute('class'), 'tp-lang-icon')
+  const name = (trigger.children[1] ?? null) as FakeEl | null
+  assert.ok(name)
+  assert.equal(name.className, 'tp-lang-name')
+  assert.equal(name.textContent, 'JavaScript')
+  assert.equal((trigger.children[2] as FakeEl).className, 'tp-lang-caret')
+  const code = (pre.firstElementChild ?? null) as FakeEl | null
+  assert.ok(code)
   assert.equal(pre.className, 'tp-code-body')
   assert.equal(code.textContent, 'a')
-
-  select.value = 'python'
-  select.fire('change')
-  assert.deepEqual(edits, [[3, 5, 'python']])
-  // 换语言时缩写信标跟着换
-  assert.equal(chip.textContent, 'PY')
 
   const empty = parseFenceBlock(ctxOf(docOf(['```text', '```'])), 0)
   assert.ok(empty)
@@ -275,8 +279,11 @@ test('代码部件：update 按新文档重画正文与语言', () => {
   const pre = (wrap.children[1] ?? null) as FakeEl | null
   assert.ok(bar)
   assert.ok(pre)
-  assert.equal((bar.lastElementChild?.firstElementChild as FakeEl).value, 'python')
-  assert.equal((bar.firstElementChild as FakeEl).textContent, 'PY')
+  const listHost = (bar.firstElementChild ?? null) as FakeEl | null
+  const trigger = (listHost?.firstElementChild ?? null) as FakeEl | null
+  assert.ok(trigger)
+  // 语言换成 python：触发器上的名字跟着换（下拉列表由 lang-menu 自己管）
+  assert.equal((trigger.children[1] as FakeEl).textContent, 'Python')
   assert.equal((pre.firstElementChild as FakeEl).textContent, 'b + 1')
 })
 

@@ -88,6 +88,11 @@ class BlockWidget extends WidgetType {
     return this.span.update?.(dom, view) ?? false
   }
 
+  // 部件真被丢掉时（换文件、改了结构）让部件自己收尾——比如代码块挂在 body 上的语言列表
+  override destroy(dom: HTMLElement): void {
+    ;(dom as HTMLElement & { __cleanup?: () => void }).__cleanup?.()
+  }
+
   override toDOM(view: EditorView): HTMLElement {
     const element = this.span.create({
       from: this.span.from,

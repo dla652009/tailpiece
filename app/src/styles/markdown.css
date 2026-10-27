@@ -351,71 +351,152 @@
 .tp-code-bar {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
-  padding: 6px 10px 0;
+  padding: 5px 8px 0;
 }
 
-/* 语言缩写当图标：不引图标集，2–3 个字母就够认 */
-.tp-code-chip {
-  min-width: 22px;
-  padding: 1px 4px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-ctl);
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  line-height: 1.5;
-  letter-spacing: 0.04em;
-  text-align: center;
-  color: var(--ink-faint);
-  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+/*
+ * 语言选择：一枚「官方图标 + 语言名 + 三角」的小牌。
+ * 触发器在代码块顶栏里，展开的列表挂到 body（`position: fixed`）——
+ * .tp-code 有 overflow: hidden 切圆角，列表放在里面会被裁掉。
+ */
+.tp-lang {
+  display: inline-flex;
 }
 
-.tp-code:hover .tp-code-chip {
-  color: var(--ink-soft);
-  border-color: var(--line-strong);
-}
-
-.tp-code-lang-wrap {
-  position: relative;
+.tp-lang-btn {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 6px 0 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-ctl);
+  background: transparent;
   color: var(--ink-faint);
-  transition: color var(--dur) var(--ease);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
 
-/* 自绘的下箭头：颜色跟着主题走，不引背景图 */
-.tp-code-lang-wrap::after {
-  content: '';
+.tp-code:hover .tp-lang-btn {
+  color: var(--ink-soft);
+}
+
+.tp-lang-btn:hover,
+.tp-lang-btn[aria-expanded='true'] {
+  color: var(--ink);
+  background: var(--hover);
+  border-color: var(--rule);
+}
+
+.tp-lang-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* simple-icons 是 24×24 单色路径，尺寸与颜色都跟着令牌走 */
+.tp-lang-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+/* 没有官方图标的语言（C#/SQL/PS/纯文本…）退成一枚缩写小牌 */
+.tp-lang-chip {
+  min-width: 17px;
+  padding: 1px 2px;
+  border: 1px solid var(--rule);
+  border-radius: 1px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  text-align: center;
+  color: currentColor;
+}
+
+.tp-lang-name {
+  max-width: 9em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tp-lang-caret {
   width: 5px;
   height: 5px;
-  margin: -3px 0 0 -9px;
+  margin: -2px 0 0 1px;
   border-right: 1px solid currentColor;
   border-bottom: 1px solid currentColor;
   transform: rotate(45deg);
-  pointer-events: none;
+  opacity: 0.65;
 }
 
-.tp-code-lang {
-  padding: 2px 14px 2px 4px;
-  font-family: var(--font-sans);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  color: var(--ink-faint);
-  appearance: none;
-  cursor: pointer;
-  background: transparent;
+.tp-lang-menu {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 184px;
+  max-height: 292px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--paper);
+  /* 不用阴影：纸面上只有一条线 */
+  box-shadow: none;
+}
+
+.tp-lang-menu[hidden] {
+  display: none;
+}
+
+.tp-lang-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 26px;
+  /* 列表是 flex column：不写 flex: none 会被压扁成十几像素 */
+  flex: none;
+  padding: 0 8px;
   border: 0;
-  transition: color var(--dur) var(--ease);
-}
-
-.tp-code-lang:hover,
-.tp-code-lang:focus-visible {
-  color: var(--ink);
-  outline: none;
-}
-
-.tp-code:hover .tp-code-lang-wrap {
+  border-radius: 1px;
+  background: transparent;
   color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tp-lang-item:hover,
+.tp-lang-item.is-active {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.tp-lang-item[aria-selected='true'] {
+  color: var(--ink);
+}
+
+.tp-lang-item .tp-lang-check {
+  width: 11px;
+  height: 11px;
+  margin-left: auto;
+  flex: none;
+  opacity: 0;
+}
+
+.tp-lang-item[aria-selected='true'] .tp-lang-check {
+  opacity: 0.9;
 }
 
 .tp-code-body {

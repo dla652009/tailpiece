@@ -7,8 +7,10 @@
 
 import type { EditorView } from '@codemirror/view'
 import type { Row, ScanContext, WidgetContext, WidgetRule, WidgetSpan } from '../decorate/types.ts'
-import { CODE_LANGS, normLang } from './code-lang.ts'
+import type { LangMenu } from './lang-menu.ts'
+import { normLang } from './code-lang.ts'
 import { highlightFragment } from './highlight.ts'
+import { createLangMenu } from './lang-menu.ts'
 
 export interface FenceBlock {
   /** 开围栏行首（含缩进的那个偏移） */
@@ -179,61 +181,6 @@ function scanFence(src: LineSource, start: number): FenceBlock | null {
   }
 }
 
-function langOptions(lang: string): readonly { value: string, label: string }[] {
-  if (CODE_LANGS.some(item => item.value === lang))
-    return CODE_LANGS
-  // 表外语言临时补一项，label 用原文
-  return [...CODE_LANGS, { value: lang, label: lang }]
-}
-
-function fillLangOptions(select: HTMLSelectElement, lang: string): void {
-  select.replaceChildren(...langOptions(lang).map((item) => {
-    const option = document.createElement('option')
-    option.value = item.value
-    option.textContent = item.label
-    return option
-  }))
-  select.value = lang
-}
-
-/** 语言缩写：用来当"图标"的那一格。表里没有的取前三个字母。 */
-const SHORT: Record<string, string> = {
-  bash: 'SH',
-  c: 'C',
-  cpp: 'C++',
-  csharp: 'C#',
-  css: 'CSS',
-  diff: 'DIFF',
-  dockerfile: 'DOCKER',
-  go: 'GO',
-  html: 'HTML',
-  ini: 'INI',
-  java: 'JAVA',
-  javascript: 'JS',
-  json: 'JSON',
-  jsx: 'JSX',
-  kotlin: 'KT',
-  lua: 'LUA',
-  markdown: 'MD',
-  nginx: 'NGINX',
-  php: 'PHP',
-  powershell: 'PS',
-  python: 'PY',
-  ruby: 'RB',
-  rust: 'RS',
-  scss: 'SCSS',
-  sql: 'SQL',
-  swift: 'SW',
-  typescript: 'TS',
-  vue: 'VUE',
-  xml: 'XML',
-  yaml: 'YML',
-}
-
-export function shortLang(lang: string): string {
-  return SHORT[lang] ?? lang.slice(0, 3).toUpperCase()
-}
-
 /** 围栏之间那段文本在文档里的绝对区间——写回就是替换这一段。 */
 export function bodyRange(block: FenceBlock): { from: number, to: number } {
   const from = Math.min(block.from + (block.lines[0]?.length ?? 0) + 1, block.to)
@@ -248,6 +195,8 @@ interface CodeState {
 
 /** 每个代码框的编辑态挂在 DOM 上，`updateCode` 里才拿得到。 */
 const states = new WeakMap<HTMLElement, CodeState>()
+/** 语言下拉的实例：`update()` 里要调 `setLang`，`destroy` 时要关掉挂在 body 上的列表。 */
+const menus = new WeakMap<HTMLElement, LangMenu>()
 
 /** 纯文本先上屏，分色 token 等语法文件下载完再替换——不阻塞输入，也不闪白。 */
 function paint(code: HTMLElement, text: string, lang: string): void {
@@ -395,27 +344,16 @@ function createCode(block: FenceBlock, ctx: WidgetContext): HTMLElement {
 
   const bar = document.createElement('div')
   bar.className = 'tp-code-bar'
-  // 语言缩写代替图标：不引图标集，2–3 个字母照样能认出是哪种语言
-  const chip = document.createElement('span')
-  chip.className = 'tp-code-chip'
-  chip.setAttribute('aria-hidden', 'true')
-  chip.textContent = shortLang(block.lang)
-  const select = document.createElement('select')
-  select.className = 'tp-code-lang'
-  select.setAttribute('aria-label', '代码语言')
-  fillLangOptions(select, block.lang)
-  // 别让 CM 把操作条上的点击当成"点进正文"
-  select.addEventListener('mousedown', (event: Event) => event.stopPropagation())
-  select.addEventListener('change', () => {
-    const langFrom = block.from + block.indent + block.marker.length
-    const langTo = block.from + (block.lines[0]?.length ?? 0)
-    chip.textContent = shortLang(select.value)
-    ctx.edit?.(langFrom, langTo, select.value)
+  // 语言选择：官方单色图标 + 语言名，自己画的列表（原生 select 的展开列表跟纸面不搭）
+  const menu = createLangMenu({
+    lang: block.lang,
+    onChange: (lang) => {
+      const langFrom = block.from + block.indent + block.marker.length
+      const langTo = block.from + (block.lines[0]?.length ?? 0)
+      ctx.edit?.(langFrom, langTo, lang)
+    },
   })
-  const langWrap = document.createElement('span')
-  langWrap.className = 'tp-code-lang-wrap'
-  langWrap.append(select)
-  bar.append(chip, langWrap)
+  bar.append(menu.el)
 
   const pre = document.createElement('pre')
   pre.className = 'tp-code-body'
@@ -430,6 +368,9 @@ function createCode(block: FenceBlock, ctx: WidgetContext): HTMLElement {
   const range = bodyRange(block)
   const state: CodeState = { lang: block.lang, from: range.from, to: range.to }
   states.set(outer, state)
+  menus.set(outer, menu)
+  // 部件被丢弃时（换文件、改结构）把挂在 body 上的列表一起收掉，否则会留一个孤儿节点
+  ;(outer as HTMLElement & { __cleanup?: () => void }).__cleanup = () => menu.destroy()
   paint(code, block.body, block.lang)
 
   /*
@@ -547,26 +488,20 @@ function createCode(block: FenceBlock, ctx: WidgetContext): HTMLElement {
 
 function updateCode(dom: HTMLElement, view: EditorView, block: FenceBlock): boolean {
   /*
-   * dom 是外层 .tp-code-outer：outer → .tp-code → [.tp-code-bar → [chips, lang-wrap>select], pre>code]。
+   * dom 是外层 .tp-code-outer：outer → .tp-code → [.tp-code-bar → [.tp-lang], pre>code]。
    * 按结构取，不用 querySelector——单测里的假 DOM 没有选择器引擎，且结构就在这个文件里定义。
    */
   const wrap = dom.firstElementChild as HTMLElement | null
-  const bar = (wrap?.firstElementChild ?? null) as HTMLElement | null
   const pre = (wrap?.children[1] ?? null) as HTMLElement | null
-  const chip = (bar?.firstElementChild ?? null) as HTMLElement | null
-  const langWrap = (bar?.children[1] ?? null) as HTMLElement | null
-  const select = (langWrap?.firstElementChild ?? null) as HTMLSelectElement | null
   const code = (pre?.firstElementChild ?? null) as HTMLElement | null
-  if (!select || !code)
+  if (!code)
     return false
 
   const fresh = parseFenceBlock({ doc: view.state.doc }, block.from)
   if (!fresh)
     return false
 
-  fillLangOptions(select, fresh.lang)
-  if (chip)
-    chip.textContent = shortLang(fresh.lang)
+  menus.get(dom)?.setLang(fresh.lang)
   const state = states.get(dom)
   if (state)
     state.lang = fresh.lang
