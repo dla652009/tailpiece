@@ -18,6 +18,9 @@ export default {
   'titlebar.close': '关闭',
   'titlebar.dirty': '未保存',
   'titlebar.saved': '已保存',
+  'titlebar.tab.dirty.title': '{name}：未保存，关闭前会问一句',
+  'titlebar.tab.close': '关闭此签',
+  'titlebar.tab.aria': '文档签',
 
   // 正文呈现方式的全称
   'mode.follow': '跟随光标',

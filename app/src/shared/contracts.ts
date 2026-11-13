@@ -48,10 +48,12 @@ export interface EditorApi {
   setViewMode: (mode: ViewMode) => void
   /** 把光标移到文档绝对位置并滚到可见 */
   gotoPos: (pos: number) => void
-  /** 从外部换一份正文（打开文件/新建）。会重置撤销栈与光标 */
-  setContent: (text: string) => void
+  /** 从外部换一份正文（打开文件/新建）。会重置撤销栈与光标；restore 用于切签恢复光标与滚动 */
+  setContent: (text: string, restore?: { selection: number, scrollTop: number }) => void
   /** 请求当前标题列表（文档变化时 EditorPane 也会主动 emit("headings")） */
   headings: () => HeadingInfo[]
+  /** 切签快照：当前光标偏移与滚动位置。签条（DESIGN §7.4）切换时保存/恢复 */
+  snapView: () => { selection: number, scrollTop: number }
 }
 
 /** 最近打开的文件。path 是绝对路径；浏览器预览模式下是 __browser__:name */

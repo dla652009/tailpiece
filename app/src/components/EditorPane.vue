@@ -105,19 +105,23 @@ function buildExtensions(): Extension[] {
 /**
  * 外部换正文（打开文件 / 新建 / setContent）：整份 state 重建，
  * 撤销栈与光标一起重置——不同文件之间不该能互相 undo。
+ * restore 传快照时（切签回来），光标与滚动恢复到离开时的位置。
  */
-function syncContent(next: string) {
+function syncContent(next: string, restore?: { selection: number, scrollTop: number }) {
   const instance = view.value
   if (!instance || next === instance.state.doc.toString())
     return
   applying = true
+  const anchor = restore && restore.selection >= 0
+    ? Math.max(0, Math.min(restore.selection, next.length))
+    : 0
   instance.setState(EditorState.create({
     doc: next,
     extensions,
-    selection: { anchor: 0 },
+    selection: { anchor },
   }))
   applying = false
-  instance.scrollDOM.scrollTop = 0
+  instance.scrollDOM.scrollTop = restore && restore.scrollTop >= 0 ? restore.scrollTop : 0
   // state 重建会把两个状态字段打回默认值，按当前界面的开关补回来
   instance.dispatch({
     effects: [
@@ -218,10 +222,20 @@ const api: EditorApi = {
   closeFind,
   setViewMode: applyViewMode,
   gotoPos,
-  setContent: (text) => {
-    syncContent(text)
+  setContent: (text, restore) => {
+    syncContent(text, restore)
   },
   headings: headingsNow,
+  /** 切签快照：光标在文档绝对偏移 + 滚动条位置，签条切换时保存/恢复 */
+  snapView: () => {
+    const instance = view.value
+    if (!instance)
+      return { selection: -1, scrollTop: -1 }
+    return {
+      selection: instance.state.selection.main.head,
+      scrollTop: instance.scrollDOM.scrollTop,
+    }
+  },
 }
 
 defineExpose(api)

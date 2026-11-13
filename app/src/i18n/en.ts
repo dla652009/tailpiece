@@ -20,6 +20,9 @@ const en: Record<keyof typeof zhDict, string> = {
   'titlebar.close': 'Close',
   'titlebar.dirty': 'Unsaved',
   'titlebar.saved': 'Saved',
+  'titlebar.tab.dirty.title': '{name}: unsaved, will ask before closing',
+  'titlebar.tab.close': 'Close tab',
+  'titlebar.tab.aria': 'Document tabs',
 
   // 正文呈现方式的全称
   'mode.follow': 'follow cursor',

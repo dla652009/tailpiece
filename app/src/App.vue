@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Autosaver } from './lib/autosave'
 import type { Settings } from './lib/settings'
+import type { DocTab } from './lib/tabs'
 import type { HeadingInfo, Lang, PaletteGroup, PaletteItem, RecentFile, ViewMode } from './shared/contracts'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CommandPalette from './components/CommandPalette.vue'
@@ -17,6 +18,7 @@ import { buildCommandItems } from './lib/commands'
 import { isTauri, loadPrefs, openFile, readTextFile, saveFile, savePrefs } from './lib/ipc'
 import { pushRecent } from './lib/recent'
 import { applySettings, DEFAULT_SETTINGS, fromPrefs, toPrefsPatch } from './lib/settings'
+import { closeTab as closeTabState, cycleTab, openTab as openTabState, saveTabView, setTabDirty } from './lib/tabs'
 import { VIEW_MODES } from './shared/contracts'
 
 const doc = ref('')
@@ -40,6 +42,8 @@ const paletteScope = ref<PaletteGroup | null>(null)
 const dragging = ref(false)
 
 const editor = ref<InstanceType<typeof EditorPane> | null>(null)
+/** 标题栏实例：窗口缩放时让它重算活跃签的墨线位置 */
+const titlebar = ref<InstanceType<typeof TitleBar> | null>(null)
 
 const name = computed(() => {
   if (!path.value)
@@ -50,6 +54,38 @@ const name = computed(() => {
   return parts[parts.length - 1] || t('app.untitled')
 })
 const dirty = computed(() => doc.value !== saved.value)
+
+// —— 文档签（DESIGN §7.4）：单签零回归，多签才浮现 ——
+
+/** 签组。path 为 null（未命名）不入签：不擅自落盘的语义，签只认磁盘文件 */
+const tabsState = ref<{ tabs: DocTab[], active: number }>({ tabs: [], active: -1 })
+/** 切签用的闸：App 内部换正文时不能让 doc watcher 把新签当脏 */
+let switching = false
+
+/** 多签才渲染签条；单签标题栏回到一行名 */
+const showTabs = computed(() => tabsState.value.tabs.length > 1)
+
+/** 把当前签的脏标记同步成 doc/saved 比对结果 */
+watch(dirty, (d) => {
+  if (switching)
+    return
+  const i = tabsState.value.active
+  if (i >= 0 && tabsState.value.tabs[i]?.dirty !== d)
+    tabsState.value = setTabDirty(tabsState.value, i, d)
+})
+
+/** 切签前把光标与滚动存进当前签 */
+function stashCurrentTab() {
+  const i = tabsState.value.active
+  if (i < 0)
+    return
+  const api = editor.value
+  // 光标偏移：CM 实例归 EditorPane 所有。这里借 gotoPos 的对称面——
+  // 让 EditorPane 自己把「当前光标 + 滚动」报出来（它在 updateListener 里本来就读得到）。
+  // App 只收快照，不摸 view。
+  const snap = api?.snapView?.() ?? { selection: -1, scrollTop: -1 }
+  tabsState.value = saveTabView(tabsState.value, snap)
+}
 
 // —— 离开前的守卫 ——
 
@@ -147,6 +183,9 @@ let autosaver: Autosaver | null = null
 let stopFlourish: (() => void) | null = null
 
 watch(doc, () => {
+  // 切签换正文不走这里（switching 闸）：换文件不该触发当前签的自动保存计时
+  if (switching)
+    return
   // 自动保存默认关：关着就只标脏（朱点），落盘交给 ⌘S 或离开前的确认框
   if (opened.value && path.value && settings.value.autosave)
     autosaver?.schedule()
@@ -161,6 +200,10 @@ function remember(target: string, text: string) {
   opened.value = true
   error.value = ''
   recent.value = pushRecent(recent.value, { path: target, name: name.value, at: Date.now() })
+  // 签组：磁盘文件一律入签并激活；已有签（重新打开）光标滚动原样保留
+  switching = true
+  tabsState.value = openTabState(tabsState.value, target)
+  switching = false
   editor.value?.setContent(text)
   editor.value?.focus()
 }
@@ -223,6 +266,7 @@ async function save() {
 async function newDoc() {
   if (!(await confirmLeave()))
     return
+  // 未命名文档不属于任何签（不擅自落盘）；它替换当前活跃签的显示位置但不入签组
   path.value = null
   saved.value = ''
   doc.value = ''
@@ -231,6 +275,104 @@ async function newDoc() {
   error.value = ''
   editor.value?.setContent('')
   nextTick(() => editor.value?.focus())
+}
+
+// —— 签操作 ——
+
+/** 切到第 index 根签：先快照当前，再换正文（undo 栈按文件隔离是既有语义） */
+async function selectTab(index: number) {
+  if (index === tabsState.value.active || index < 0 || index >= tabsState.value.tabs.length)
+    return
+  const target = tabsState.value.tabs[index]
+  if (!target)
+    return
+  if (!(await confirmLeave()))
+    return
+  stashCurrentTab()
+  error.value = ''
+  try {
+    const text = await readTextFile(target.path)
+    switching = true
+    tabsState.value = { ...tabsState.value, active: index }
+    path.value = target.path
+    doc.value = text
+    saved.value = text
+    switching = false
+    editor.value?.setContent(text, { selection: target.selection, scrollTop: target.scrollTop })
+    editor.value?.focus()
+  }
+  catch (e) {
+    switching = false
+    error.value = t('app.error.open', { err: String(e) })
+  }
+}
+
+/** 关签。脏签先走三选一（自动保存开着就静默落盘）；签组关到单根以下签条整体退场 */
+async function closeTab(index: number) {
+  if (index < 0 || index >= tabsState.value.tabs.length)
+    return
+  const tab = tabsState.value.tabs[index]
+  if (!tab)
+    return
+  const isDirty = index === tabsState.value.active && dirty.value
+  if (isDirty) {
+    if (settings.value.autosave) {
+      try {
+        await saveQuiet()
+      }
+      catch {
+        // 落盘失败也继续：跟 confirmLeave 的口径一致，别把人扣在签里
+      }
+    }
+    else {
+      const choice = await askUnsaved()
+      if (choice === 'cancel')
+        return
+      if (choice === 'save') {
+        await save()
+        if (dirty.value)
+          return
+      }
+    }
+  }
+  stashCurrentTab()
+  const result = closeTabState(tabsState.value, index)
+  tabsState.value = { tabs: result.tabs, active: result.active }
+  const next = result.next
+  if (next < 0) {
+    // 全部关完：回空态
+    path.value = null
+    saved.value = ''
+    doc.value = ''
+    opened.value = false
+    headings.value = []
+    return
+  }
+  // 关的不是活跃签或关后仍需要跳转：加载新活跃签
+  if (next !== index) {
+    error.value = ''
+    try {
+      const text = await readTextFile(result.tabs[next].path)
+      switching = true
+      path.value = result.tabs[next].path
+      doc.value = text
+      saved.value = text
+      switching = false
+      editor.value?.setContent(text, { selection: result.tabs[next].selection, scrollTop: result.tabs[next].scrollTop })
+      editor.value?.focus()
+    }
+    catch (e) {
+      switching = false
+      error.value = t('app.error.open', { err: String(e) })
+    }
+  }
+}
+
+/** 循环切签：+1 / -1 */
+async function cycleActiveTab(dir: 1 | -1) {
+  if (tabsState.value.tabs.length <= 1)
+    return
+  await selectTab(cycleTab(tabsState.value, dir))
 }
 
 // —— 视图 ——
@@ -422,6 +564,20 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault()
     void newDoc()
   }
+  else if (key === 'tab') {
+    // 多签才接管：单签时 Ctrl+Tab 交还系统（alt-tab 语义在浏览器里也不该被吃）
+    if (tabsState.value.tabs.length > 1) {
+      e.preventDefault()
+      void cycleActiveTab(e.shiftKey ? -1 : 1)
+    }
+  }
+  else if (key === 'w') {
+    // 关当前签；签组为空时给系统兜底（浏览器预览里 Ctrl+W 关标签页是既有习惯，不拦）
+    if (tabsState.value.tabs.length > 0) {
+      e.preventDefault()
+      void closeTab(tabsState.value.active)
+    }
+  }
 }
 
 // —— 持久化 ——
@@ -447,6 +603,11 @@ function onLang(next: Lang) {
 
 function onBlur() {
   void autosaver?.flush()
+}
+
+/** 窗口缩放 / 签名截断后墨线跟着挪 */
+function onResize() {
+  titlebar.value?.moveIndicator()
 }
 
 /** 停笔间隔来自设置，所以设置一变就重建一个（先把待落盘的写完再换） */
@@ -494,6 +655,8 @@ async function onDrop(event: DragEvent) {
 onMounted(async () => {
   window.addEventListener('keydown', onKey)
   window.addEventListener('blur', onBlur)
+  // 窗口缩放会改变签条几何，墨线要跟着重算（字号 / 签名截断同理）
+  window.addEventListener('resize', onResize)
   autosaver = buildAutosaver()
   stopFlourish = installClickFlourish()
 
@@ -572,6 +735,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('blur', onBlur)
+  window.removeEventListener('resize', onResize)
   window.removeEventListener('dragover', onDragOver)
   window.removeEventListener('dragleave', onDragLeave)
   window.removeEventListener('drop', onDrop)
@@ -593,14 +757,19 @@ watch(settings, async (value) => {
 <template>
   <div class="root">
     <TitleBar
+      ref="titlebar"
       :name="name"
       :dirty="dirty"
       :dark="dark"
       :view-mode="viewMode"
+      :tabs="showTabs ? tabsState.tabs : null"
+      :active-tab="tabsState.active"
       @toggle-dark="toggleDark"
       @cycle-view-mode="cycleViewMode"
       @open-file="open"
       @open-recent="openPalette('file')"
+      @select-tab="selectTab"
+      @close-tab="closeTab"
     />
 
     <p v-if="error" class="error" role="alert">
