@@ -380,7 +380,6 @@ function createCode(block: FenceBlock, ctx: WidgetContext): HTMLElement {
   blocks.set(outer, block)
   // 部件被丢弃时（换文件、改结构）把挂在 body 上的列表一起收掉，否则会留一个孤儿节点
   ;(outer as HTMLElement & { __cleanup?: () => void }).__cleanup = () => menu.destroy()
-  paint(code, block.body, block.lang)
 
   /*
    * 渲染模式下这块是 atomic 的整段部件，光标根本进不来。
@@ -492,6 +491,12 @@ function createCode(block: FenceBlock, ctx: WidgetContext): HTMLElement {
   })
 
   outer.append(wrap)
+  /*
+   * 首屏高亮必须在挂进文档之后再 paint：highlightFragment 是异步的，
+   * 它回来时要过 `code.isConnected` 这一关——在 append 之前调用，那一关必然为假，
+   * 高亮结果会被整份丢掉，用户看到的就是"只有等宽字、没有颜色"（B-280）。
+   */
+  paint(code, block.body, block.lang)
   return outer
 }
 

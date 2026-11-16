@@ -270,6 +270,15 @@
   background-color: var(--select-focus) !important;
 }
 
+/* 代码块同理（B-281）：`<pre>`+`<code>` 是自己的渲染，不在 CM 的选区层里，
+   CM 那条 `.cm-line ::selection { background: transparent !important }` 只管它自己的行，
+   于是选中代码时露出浏览器默认的蓝底。这里把选区拽回纸面同一套墨色。
+   顺带盖住 Shiki 的 token span——它们自己有内联 color，背景却跟着 ::selection 走。 */
+.cm-content .tp-code .tp-code-body::selection,
+.cm-content .tp-code .tp-code-body *::selection {
+  background-color: var(--select-focus) !important;
+}
+
 /* 格子里的光标：原生插入符没法做动画，只能藏起来自己画一根。
    JS 那边把 .tp-caret 摆到选区位置，动画跟正文那根保持同一条曲线。
 
@@ -348,12 +357,15 @@
   overflow: hidden;
 }
 
+/* 顶栏右侧留够空间（B-280）：语言按钮 hover 时有 border 与 hover 底，
+   贴着容器右缘会被 `overflow: hidden` 的圆角切掉一角，看起来像"字被遮住了一截"。
+   10px 是按钮 1px 边框 + 圆角半径 4px 再留一点余量的最小值。 */
 .tp-code-bar {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
-  padding: 5px 8px 0;
+  padding: 5px 10px 0;
 }
 
 /*
