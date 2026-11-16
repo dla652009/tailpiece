@@ -141,9 +141,12 @@ function scanBlocks(state: EditorState, rules: readonly WidgetRule[], maxLines: 
     folds.push({ from, to })
   })
   // 块级层在文档层面扫描，拿不到视口也拿不到围栏信息；
-  // 表格规则自己会避开围栏内的行，这里给个恒 false 的钩子满足契约
+  // 表格规则自己会避开围栏内的行，这里给个恒 false 的钩子满足契约。
+  // docLength 必须给：规则靠它判断「行批是否覆盖到文档末尾」，
+  // 缺了它未闭合的围栏会被当成「闭合点判不准」整块退回源码（行级灰底，B-234）。
   const context: ScanContext & { isFenced: (pos: number) => boolean } = {
     rows,
+    docLength: state.doc.length,
     isFenced: () => false,
   }
   const entries: BlockEntry[] = []

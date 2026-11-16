@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EditorState } from '@codemirror/state'
 import { createBlockLayer, setBlockModeEffect } from '../src/editor/decorate/blocks.ts'
+import { codeWidgetRules } from '../src/editor/widgets/code.ts'
 import { tableWidgetRules } from '../src/editor/widgets/table.ts'
 
 const TABLE = [
@@ -214,4 +215,28 @@ test('edit 通道：只派发最小 changes，不碰选区、不 scrollIntoView'
   assert.ok(ctx?.edit)
   ctx.edit(0, 5, 'X')
   assert.deepEqual(dispatched, [{ changes: { from: 0, to: 5, insert: 'X' } }])
+})
+
+test('未闭合的围栏代码块也能产出一条块级部件', () => {
+  // 块级层是整篇文档扫描，必须把 docLength 递进去，否则规则判不出「行批覆盖到文末」，
+  // 未闭合围栏会被当成判不准而整块退回源码（B-234）。
+  const layer = createBlockLayer({ rules: codeWidgetRules })
+  const source = ['## 代码', '', '```dart', 'void main() {}', '## 分割线', '', '---', '', '文末一句。'].join('\n')
+  const state = EditorState.create({ doc: source, extensions: layer.extension })
+  const value = state.field(layer.field)
+  assert.equal(value.entries.length, 1)
+  const [entry] = value.entries
+  // 部件区间从围栏行起，一直到文档末尾（未闭合就是末尾）
+  assert.equal(entry.from, source.indexOf('```dart'))
+  assert.equal(entry.to, source.length)
+})
+
+test('已闭合的围栏代码块只覆盖到闭合行，不吃后面的正文', () => {
+  const layer = createBlockLayer({ rules: codeWidgetRules })
+  const source = ['```dart', 'void main() {}', '```', '', '后面的正文。'].join('\n')
+  const state = EditorState.create({ doc: source, extensions: layer.extension })
+  const value = state.field(layer.field)
+  assert.equal(value.entries.length, 1)
+  const [entry] = value.entries
+  assert.equal(state.doc.sliceString(entry.from, entry.to), '```dart\nvoid main() {}\n```')
 })
