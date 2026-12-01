@@ -24,3 +24,6 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 .alma-snapshots
+
+# 更新签名私钥：只住 ~/.tauri，任何副本都不许入库
+*.key

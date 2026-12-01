@@ -13,6 +13,7 @@ import { EditorState } from '@codemirror/state'
 
 import { normLang } from '../src/editor/widgets/code-lang.ts'
 import { bodyRange, codeWidgetRules, parseFenceBlock } from '../src/editor/widgets/code.ts'
+import { highlightFragment } from '../src/editor/widgets/highlight.ts'
 
 type Listener = (event: FakeEvent) => void
 
@@ -33,6 +34,7 @@ class FakeEvent {
 class FakeEl {
   attrs: Record<string, string> = {}
   className = ''
+  style = { color: '' }
   readonly children: FakeEl[] = []
   readonly listeners: Record<string, Listener[]> = {}
   value = ''
@@ -87,6 +89,7 @@ class FakeEl {
 
 globalThis.document = {
   createElement: () => new FakeEl(),
+  createDocumentFragment: () => new FakeEl(),
   // 图标是 SVG，lang-menu 用 createElementNS 造；列表挂 body 只在展开时才用，单测不碰
   createElementNS: (_ns: string, tag: string) => {
     const el = new FakeEl()
@@ -184,6 +187,22 @@ test('normLang：别名归一、空 info 当 text、表外原样', () => {
   assert.equal(normLang('yml'), 'yaml')
   assert.equal(normLang('  py  '), 'python')
   assert.equal(normLang('xyz'), 'xyz')
+})
+
+test('代码高亮：数字和布尔不沿用变量名的墨色，TS 基本类型单独着色', async () => {
+  const source = 'const a: number = 1, b = true;'
+  for (const lang of ['javascript', 'typescript']) {
+    const fragment = await highlightFragment(source, lang) as unknown as FakeEl | null
+    assert.ok(fragment)
+    assert.equal(fragment.textContent, source)
+    const colorOf = (token: string) => fragment.children.find(child => child.textContent === token)?.style.color
+    assert.equal(colorOf('const'), 'var(--shiki-token-keyword)')
+    assert.equal(colorOf('a'), 'var(--shiki-token-constant)')
+    assert.equal(colorOf('1'), 'var(--shiki-token-number)')
+    assert.equal(colorOf('true'), 'var(--shiki-token-boolean)')
+    if (lang === 'typescript')
+      assert.equal(colorOf('number'), 'var(--shiki-token-keyword)')
+  }
 })
 
 test('codeWidgetRules：单行反引号串不产出', () => {

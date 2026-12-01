@@ -2,6 +2,7 @@
 import type { Settings } from '../lib/settings'
 import type { Lang } from '../shared/contracts'
 import { computed, onMounted, ref } from 'vue'
+import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -10,6 +11,7 @@ import { Switch } from '@/components/ui/switch'
 import { useLang } from '../i18n/vue'
 import { appInfo, isTauri } from '../lib/ipc'
 import { RANGES } from '../lib/settings'
+import { canCheckUpdate, checkForUpdate, installUpdate, relaunchApp, updateState } from '../lib/update'
 
 /**
  * 设置面板：居中的窄面板（不是侧栏）。外壳用 shadcn 的 Dialog——
@@ -26,6 +28,7 @@ const emit = defineEmits<{
   'update:settings': [value: Settings]
   'update:lang': [value: Lang]
   'close': []
+  'restoreFocus': [event: Event]
 }>()
 
 const { t } = useLang()
@@ -69,6 +72,33 @@ const licenseText = computed(() => t('set.license', { ver: VER_SLOT }))
 const licenseBefore = computed(() => licenseText.value.split(VER_SLOT)[0] ?? '')
 const licenseAfter = computed(() => licenseText.value.split(VER_SLOT)[1] ?? '')
 
+// —— 检查更新（只在桌面端；浏览器预览里不显示这一行）——
+
+const canUpdate = canCheckUpdate()
+const updating = computed(() => updateState.phase === 'checking' || updateState.phase === 'downloading')
+
+const updateNote = computed<string>(() => {
+  switch (updateState.phase) {
+    case 'checking': return t('set.update.note.checking')
+    case 'latest': return t('set.update.note.latest')
+    case 'available': return t('set.update.note.available', { version: updateState.version })
+    case 'downloading': return t('set.update.note.downloading', { percent: Math.round(updateState.progress * 100) })
+    case 'ready': return t('set.update.note.ready')
+    case 'error': return t(`set.update.note.error.${updateState.failure ?? 'other'}`)
+    default: return t('set.update.note.idle')
+  }
+})
+
+const updateAction = computed<{ label: string, primary: boolean, run: () => void }>(() => {
+  if (updateState.phase === 'available')
+    return { label: t('set.update.install'), primary: true, run: () => void installUpdate() }
+  if (updateState.phase === 'ready')
+    return { label: t('set.update.restart'), primary: true, run: () => void relaunchApp() }
+  if (updateState.phase === 'error')
+    return { label: t('set.update.retry'), primary: false, run: () => void checkForUpdate() }
+  return { label: t('set.update.check'), primary: false, run: () => void checkForUpdate() }
+})
+
 onMounted(async () => {
   if (!isTauri())
     return
@@ -86,6 +116,7 @@ onMounted(async () => {
     <DialogContent
       :show-close-button="false"
       class="settings top-[14vh] max-h-[85vh] w-[min(520px,calc(100vw-3rem))] max-w-[520px] translate-y-0 gap-0 overflow-y-auto bg-paper p-0 text-ink shadow-none sm:max-w-[520px]"
+      @close-auto-focus="emit('restoreFocus', $event)"
     >
       <DialogHeader class="head">
         <DialogTitle class="head__title">
@@ -195,14 +226,14 @@ onMounted(async () => {
         <div class="field field--row">
           <Label class="field__label" for="set-lang">{{ t('set.lang') }}</Label>
           <Select :model-value="props.lang" @update:model-value="onLang">
-            <SelectTrigger id="set-lang" class="settings__select border-rule bg-paper text-ink shadow-none">
+            <SelectTrigger id="set-lang" class="settings__select">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent class="settings__select-content border-rule bg-paper text-ink shadow-none">
-              <SelectItem value="zh" class="settings__select-item">
+            <SelectContent>
+              <SelectItem value="zh">
                 中文
               </SelectItem>
-              <SelectItem value="en" class="settings__select-item">
+              <SelectItem value="en">
                 English
               </SelectItem>
             </SelectContent>
@@ -220,6 +251,22 @@ onMounted(async () => {
         <p class="about about--quiet">
           {{ t('set.motto') }}
         </p>
+
+        <div v-if="canUpdate" class="field field--row update">
+          <p class="update__note" aria-live="polite">
+            {{ updateNote }}
+          </p>
+          <Button
+            size="sm"
+            :variant="updateAction.primary ? 'default' : 'ghost'"
+            class="update__btn"
+            :class="{ 'update__btn--primary': updateAction.primary }"
+            :disabled="updating"
+            @click="updateAction.run"
+          >
+            {{ updateAction.label }}
+          </Button>
+        </div>
       </section>
 
       <p class="foot">
@@ -266,6 +313,12 @@ onMounted(async () => {
 .head__esc:hover .ui-kbd {
   background: var(--active);
   color: var(--ink);
+}
+
+/* 键盘落点一律是 2px 实色环（--focus），与全站同一支笔 */
+.head__esc:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .group {
@@ -372,10 +425,15 @@ onMounted(async () => {
   cursor: grab;
 }
 
-.settings__slider :deep([data-slot='slider-thumb']:hover),
+/* hover 是「摸到了」，焦点是「键盘在这儿」：前者只压深一档底，后者才立环——
+   零偏移的彩色光晕只是装饰，不当焦点用 */
+.settings__slider :deep([data-slot='slider-thumb']:hover) {
+  background: var(--wash);
+}
+
 .settings__slider :deep([data-slot='slider-thumb']:focus-visible) {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent);
-  outline: none;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .settings__slider :deep([data-slot='slider-thumb']:active) {
@@ -407,6 +465,12 @@ onMounted(async () => {
   background: var(--line-strong);
 }
 
+/* 槽自己没有焦点环（基类的 ring 被 box-shadow: none 收掉了），这里补一圈 */
+.settings__switch:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .settings__switch :deep([data-slot='switch-thumb']) {
   width: 14px;
   height: 14px;
@@ -420,32 +484,13 @@ onMounted(async () => {
   translate: 16px 0;
 }
 
-/* Select：28px 触发器、发丝边框，hover 才浮起来一层 */
+/* Select：边框、底色、hover 与焦点都在 ui/select 里定，这里只给触发器定宽、把箭头压淡 */
 .settings__select {
-  height: var(--ctl-h);
   min-width: 104px;
-  padding: 0 8px;
-  border-radius: var(--radius-ctl);
-  font: 400 12px/1.5 var(--font-sans);
-  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
-}
-
-.settings__select:hover {
-  background: var(--hover);
 }
 
 .settings__select :deep(svg) {
   opacity: 0.4;
-}
-
-.settings__select-content {
-  border-radius: var(--radius-ctl);
-}
-
-.settings__select-item {
-  padding: 4px 20px 4px 8px;
-  border-radius: var(--radius-ctl);
-  font: 400 12px/1.6 var(--font-sans);
 }
 
 .about {
@@ -456,6 +501,46 @@ onMounted(async () => {
 
 .about--quiet {
   margin-top: 4px;
+}
+
+/* 更新一行：左边一句人话，右边一枚动作。已经是最新/出错时动作退成 ghost，
+   只有「下载并安装 / 重启并更新」才给实底——它是这一步唯一该点的东西 */
+.update {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+
+.update__note {
+  margin: 0;
+  min-width: 0;
+  color: var(--ink-soft);
+  font: 400 11.5px/1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.update__btn {
+  flex: none;
+  height: var(--ctl-h-sm);
+  padding: 0 10px;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--ink-soft);
+  border: 1px solid var(--line-strong);
+}
+
+.update__btn:disabled {
+  opacity: 0.45;
+}
+
+.update__btn--primary {
+  border-color: transparent;
+  color: var(--paper);
+  background: var(--brand);
+}
+
+.update__btn--primary:hover {
+  background: var(--ink);
 }
 
 .foot {

@@ -42,6 +42,7 @@ const paletteScope = ref<PaletteGroup | null>(null)
 const dragging = ref(false)
 
 const editor = ref<InstanceType<typeof EditorPane> | null>(null)
+const emptyNewButton = ref<HTMLButtonElement | null>(null)
 /** 标题栏实例：窗口缩放时让它重算活跃签的墨线位置 */
 const titlebar = ref<InstanceType<typeof TitleBar> | null>(null)
 
@@ -94,6 +95,40 @@ type UnsavedChoice = 'save' | 'discard' | 'cancel'
 
 const unsavedOpen = ref(false)
 let unsavedAnswer: ((choice: UnsavedChoice) => void) | null = null
+
+const dialogs = { palette: paletteOpen, settings: settingsOpen, unsaved: unsavedOpen }
+type DialogName = keyof typeof dialogs
+const modalSelector = '[role="dialog"], [role="alertdialog"]'
+const dialogOrigins: Partial<Record<DialogName, HTMLElement>> = {}
+for (const name of Object.keys(dialogs) as DialogName[]) {
+  watch(dialogs[name], (open) => {
+    if (!open)
+      return
+    const origin = document.activeElement
+    dialogOrigins[name] = origin instanceof HTMLElement && origin !== document.body && !origin.closest(modalSelector)
+      ? origin
+      : undefined
+  }, { flush: 'sync' })
+}
+
+function restoreDialogFocus(name: DialogName, event: Event) {
+  event.preventDefault()
+  const origin = dialogOrigins[name]
+  delete dialogOrigins[name]
+  void nextTick(() => {
+    if (Object.values(dialogs).some(dialog => dialog.value))
+      return
+    const focused = document.activeElement
+    if (focused instanceof HTMLElement && focused !== document.body && !focused.closest(modalSelector))
+      return
+    if (origin?.isConnected)
+      origin.focus({ preventScroll: true })
+    else if (editor.value)
+      editor.value.focus()
+    else
+      emptyNewButton.value?.focus({ preventScroll: true })
+  })
+}
 
 function askUnsaved(): Promise<UnsavedChoice> {
   unsavedOpen.value = true
@@ -280,7 +315,7 @@ async function newDoc() {
 // —— 签操作 ——
 
 /** 切到第 index 根签：先快照当前，再换正文（undo 栈按文件隔离是既有语义） */
-async function selectTab(index: number) {
+async function selectTab(index: number, keepTabFocus = false) {
   if (index === tabsState.value.active || index < 0 || index >= tabsState.value.tabs.length)
     return
   const target = tabsState.value.tabs[index]
@@ -299,7 +334,10 @@ async function selectTab(index: number) {
     saved.value = text
     switching = false
     editor.value?.setContent(text, { selection: target.selection, scrollTop: target.scrollTop })
-    editor.value?.focus()
+    if (keepTabFocus)
+      void nextTick(() => titlebar.value?.focusActiveTab())
+    else
+      editor.value?.focus()
   }
   catch (e) {
     switching = false
@@ -314,57 +352,46 @@ async function closeTab(index: number) {
   const tab = tabsState.value.tabs[index]
   if (!tab)
     return
-  const isDirty = index === tabsState.value.active && dirty.value
-  if (isDirty) {
-    if (settings.value.autosave) {
-      try {
-        await saveQuiet()
-      }
-      catch {
-        // 落盘失败也继续：跟 confirmLeave 的口径一致，别把人扣在签里
-      }
-    }
-    else {
-      const choice = await askUnsaved()
-      if (choice === 'cancel')
-        return
-      if (choice === 'save') {
-        await save()
-        if (dirty.value)
-          return
-      }
-    }
-  }
-  stashCurrentTab()
-  const result = closeTabState(tabsState.value, index)
-  tabsState.value = { tabs: result.tabs, active: result.active }
-  const next = result.next
-  if (next < 0) {
-    // 全部关完：回空态
-    path.value = null
-    saved.value = ''
-    doc.value = ''
-    opened.value = false
-    headings.value = []
+  const wasDisplayed = tab.path === path.value
+  if (wasDisplayed && !(await confirmLeave()))
     return
-  }
-  // 关的不是活跃签或关后仍需要跳转：加载新活跃签
-  if (next !== index) {
-    error.value = ''
+  if (tabsState.value.tabs[index]?.path !== tab.path || (wasDisplayed && path.value !== tab.path))
+    return
+
+  const { tabs, active } = closeTabState(tabsState.value, index)
+  const next = tabs[active]
+  if (wasDisplayed && next) {
     try {
-      const text = await readTextFile(result.tabs[next].path)
+      const before = tabsState.value
+      const beforeText = doc.value
+      const text = await readTextFile(next.path)
+      if (tabsState.value !== before || path.value !== tab.path || doc.value !== beforeText)
+        return
+      tabsState.value = { tabs, active }
       switching = true
-      path.value = result.tabs[next].path
+      path.value = next.path
       doc.value = text
       saved.value = text
       switching = false
-      editor.value?.setContent(text, { selection: result.tabs[next].selection, scrollTop: result.tabs[next].scrollTop })
+      error.value = ''
+      editor.value?.setContent(text, { selection: next.selection, scrollTop: next.scrollTop })
       editor.value?.focus()
     }
     catch (e) {
       switching = false
       error.value = t('app.error.open', { err: String(e) })
     }
+    return
+  }
+
+  tabsState.value = { tabs, active }
+  if (wasDisplayed) {
+    path.value = null
+    saved.value = ''
+    doc.value = ''
+    opened.value = false
+    headings.value = []
+    void nextTick(() => emptyNewButton.value?.focus())
   }
 }
 
@@ -383,37 +410,46 @@ async function cycleActiveTab(dir: 1 | -1) {
  * 不支持（或用户要求减少动效）时直接换，不硬造动画。
  * 注意：快照在 top layer，任何 z-index 的 DOM 装饰都会被压在下面，所以不加额外的涟漪边。
  */
-let switchingTheme = false
+let themeTransition: ViewTransition | null = null
+let themeTarget: boolean | null = null
 
 function toggleDark(point?: { x: number, y: number }) {
-  const next = !dark.value
+  const next = !(themeTarget ?? dark.value)
   const apply = () => {
     dark.value = next
     document.body.classList.toggle('dark', next)
   }
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const start = (document as Document & {
-    startViewTransition?: (update: () => void) => { ready: Promise<void> }
-  }).startViewTransition
-
-  if (reduced || !start || switchingTheme) {
+  if (themeTransition) {
+    themeTransition.skipTransition()
+    themeTransition = null
+    themeTarget = null
+    apply()
+    return
+  }
+  if (!point || reduced || !document.startViewTransition) {
     apply()
     return
   }
 
-  const x = point?.x ?? window.innerWidth - 56
-  const y = point?.y ?? 16
+  const { x, y } = point
   // 半径取到最远的角，保证波浪能盖满整屏
   const radius = Math.hypot(
     Math.max(x, window.innerWidth - x),
     Math.max(y, window.innerHeight - y),
   )
 
-  switchingTheme = true
-  const view = start.call(document, apply)
+  themeTarget = next
+  const view = document.startViewTransition(() => {
+    if (themeTransition === view)
+      apply()
+  })
+  themeTransition = view
   view.ready
     .then(async () => {
+      if (themeTransition !== view)
+        return
       const wave = document.documentElement.animate(
         [
           { clipPath: `circle(0px at ${x}px ${y}px)` },
@@ -429,7 +465,10 @@ function toggleDark(point?: { x: number, y: number }) {
     })
     .catch(() => {})
     .finally(() => {
-      switchingTheme = false
+      if (themeTransition === view) {
+        themeTransition = null
+        themeTarget = null
+      }
     })
 }
 
@@ -519,7 +558,7 @@ function onSelect(item: PaletteItem) {
 
 function onKey(e: KeyboardEvent) {
   // 确认框开着的时候别再让快捷键穿透进来（⌘N / ⌘O 会再问一遍，把答案弄丢）
-  if (unsavedOpen.value)
+  if (unsavedOpen.value || e.defaultPrevented || e.isComposing || e.keyCode === 229)
     return
   const mod = e.ctrlKey || e.metaKey
   if (!mod)
@@ -607,7 +646,7 @@ function onBlur() {
 
 /** 窗口缩放 / 签名截断后墨线跟着挪 */
 function onResize() {
-  titlebar.value?.moveIndicator()
+  titlebar.value?.moveIndicator(false)
 }
 
 /** 停笔间隔来自设置，所以设置一变就重建一个（先把待落盘的写完再换） */
@@ -762,12 +801,15 @@ watch(settings, async (value) => {
       :dirty="dirty"
       :dark="dark"
       :view-mode="viewMode"
+      :has-document="opened"
       :tabs="showTabs ? tabsState.tabs : null"
       :active-tab="tabsState.active"
       @toggle-dark="toggleDark"
       @cycle-view-mode="cycleViewMode"
       @open-file="open"
       @open-recent="openPalette('file')"
+      @open-find="editor?.openFind()"
+      @open-command="openPalette()"
       @select-tab="selectTab"
       @close-tab="closeTab"
     />
@@ -792,23 +834,20 @@ watch(settings, async (value) => {
       />
 
       <div v-else class="empty">
-        <p class="empty__lead">
+        <h1 class="empty__lead">
           {{ t('app.empty.lead') }}
-        </p>
+        </h1>
         <p class="empty__hint">
           {{ t('app.empty.hint') }}
         </p>
         <div class="empty__actions">
-          <button class="ghost" @click="newDoc">
+          <button ref="emptyNewButton" class="solid" @click="newDoc">
             {{ t('app.empty.new') }}
           </button>
-          <button class="solid" @click="open">
+          <button class="ghost" @click="open">
             {{ t('app.empty.open') }}
           </button>
         </div>
-        <p class="empty__keys">
-          {{ t('app.empty.keys') }}
-        </p>
       </div>
     </main>
 
@@ -819,6 +858,7 @@ watch(settings, async (value) => {
       :on-command="onCommand"
       @select="onSelect"
       @close="paletteScope = null"
+      @restore-focus="restoreDialogFocus('palette', $event)"
     />
 
     <SettingsPanel
@@ -828,6 +868,7 @@ watch(settings, async (value) => {
       @update:settings="settings = $event"
       @update:lang="onLang"
       @close="settingsOpen = false"
+      @restore-focus="restoreDialogFocus('settings', $event)"
     />
 
     <ConfirmDialog
@@ -838,6 +879,7 @@ watch(settings, async (value) => {
       @save="answerUnsaved('save')"
       @discard="answerUnsaved('discard')"
       @cancel="answerUnsaved('cancel')"
+      @restore-focus="restoreDialogFocus('unsaved', $event)"
     />
 
     <Transition name="veil">
@@ -874,31 +916,28 @@ watch(settings, async (value) => {
   font-size: 11px;
 }
 .empty {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  animation: rise-in 160ms var(--ease) both;
+  width: min(720px, calc(100% - 3rem));
+  margin-inline: auto;
+  padding-block: clamp(42px, 13vh, 120px) 36px;
 }
 .empty__lead {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: 30px;
-  letter-spacing: 0.24em;
+  font-size: clamp(28px, 5vw, 40px);
+  font-weight: 600;
+  line-height: 1.25;
   color: var(--ink);
 }
 .empty__hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--ink-faint);
-  letter-spacing: 0.04em;
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--ink-soft);
 }
 .empty__actions {
   display: flex;
-  gap: 10px;
-  margin-top: 18px;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 22px;
 }
 .ghost,
 .solid {
@@ -911,26 +950,26 @@ watch(settings, async (value) => {
     border-color var(--dur) var(--ease);
 }
 .ghost {
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line-strong);
   color: var(--ink-soft);
 }
-.ghost:hover {
-  color: var(--ink);
-  border-color: var(--ink-faint);
-}
 .solid {
-  background: var(--ink);
+  background: var(--brand);
   color: var(--paper);
 }
-.solid:hover {
-  background: var(--brand);
+.ghost:focus-visible,
+.solid:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
-.empty__keys {
-  margin: 22px 0 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-faint);
-  letter-spacing: 0.02em;
+@media (hover: hover) and (pointer: fine) {
+  .ghost:hover {
+    color: var(--ink);
+    background: var(--hover);
+  }
+  .solid:hover {
+    background: var(--ink);
+  }
 }
 
 /* 拖着文件悬在窗口上时：压一层纸色，四周一道细虚线，中间两个词 */

@@ -243,20 +243,27 @@ defineExpose(api)
 
 <template>
   <div class="pane-root">
-    <div ref="host" class="pane" />
-    <MarginMarks :view="view" :headings="headingsList" :jump="gotoPos" />
     <FindBar v-if="findStatus.active" :get-view="() => view" @close="closeFind" />
+    <div class="pane-body">
+      <div ref="host" class="pane" />
+      <MarginMarks :view="view" :headings="headingsList" :jump="gotoPos" />
+    </div>
   </div>
 </template>
 
 <style scoped>
 .pane-root {
-  position: relative;
+  display: flex;
+  flex-direction: column;
   height: 100%;
+}
+.pane-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
 }
 .pane {
   height: 100%;
-  animation: rise-in var(--dur) var(--ease) both;
 }
 
 /* 专注模式下页边不跟着压暗，否则会显得凭空浮出；行号本就只在当前块出现 */

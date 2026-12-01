@@ -86,7 +86,7 @@ pnpm tauri build
 
 Windows 产物：`app/src-tauri/target/release/bundle/nsis/Tailpiece_<版本>_x64-setup.exe`。
 
-- 安装包预算 **< 15 MB**（见 [开发计划 §7](docs/开发计划.md) 的性能预算表），超了按缺陷处理。当前实测：`Tailpiece_0.0.1_x64-setup.exe` **1.42 MiB（1,484,488 字节）**，约为预算的 9%（应用本体 `tailpiece.exe` 3.66 MB，其余被 NSIS 的 LZMA 压掉）。
+- 安装包预算 **< 15 MB**（见 [开发计划 §7](docs/开发计划.md) 的性能预算表），超了按缺陷处理。当前实测：`Tailpiece_0.0.1_x64-setup.exe` **2.52 MiB（2,638,899 字节）**，约为预算的 17%（接入 updater 后多了 reqwest/rustls，比原来的 1.42 MiB 增大约 1.1 MiB）。
 - 首次打包需要联网下载 NSIS 3.13 与 `nsis_tauri_utils`（约 2.4 MB，缓存在 `%LOCALAPPDATA%\tauri`），之后离线可重复打包。
 - NSIS 默认**当前用户安装**（`installMode: "currentUser"`），装到 `%LOCALAPPDATA%`，不需要管理员权限。
 - 体积靠三件事压住：`opt-level = "s"` + LTO + `codegen-units = 1` + `strip`、NSIS 的 LZMA 压缩、中文字体不进主包（字体落地时按子集后置加载）。
@@ -113,6 +113,7 @@ spike/           SPIKE 验证跑场，M1 已跑通；M3 做完导出后删（结
 | [开发计划.md](docs/开发计划.md) | 阶段路线、SPIKE 结论、任务清单、性能预算 |
 | [笔记.md](docs/笔记.md) | 决策日志与待聊事项（每个"为什么这么改"都在这里） |
 | [缺陷.md](docs/缺陷.md) | 缺陷登记、预埋风险、里程碑验收记录 |
+| [更新.md](docs/更新.md) | 检查更新的实现、签名密钥、发版与合并 latest.json 的步骤 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 怎么跑起来、代码风格、提交规范、PR 前检查 |
 
 ## 参与

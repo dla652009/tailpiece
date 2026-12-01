@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>尾花 · 编辑器设计稿</title>
+<style>
+  :root {
+    color-scheme: light;
+    --desk: #eae7df; --paper: #fbfbf9; --bar: #f5f4f0; --ink: #222523;
+    --muted: #626762; --brand: #264660; --mark: #963c30; --string: #466450;
+    --wash: #f2f3f0; --hover: #e9ece8; --selected: #e1e9ed;
+    --rule: #ddded7; --edge: #cecfc5; --shade: rgb(50 43 30 / 19%);
+    --ring: #496c86; --find: #f1e2b9;
+    --serif: 'Source Serif 4', 'Noto Serif SC', 'Songti SC', SimSun, Georgia, serif;
+    --sans: Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+    --mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+    --ease: cubic-bezier(.2, 0, 0, 1); --dur: 150ms;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --desk: #101110; --paper: #181a19; --bar: #1e211f; --ink: #e8e5dc;
+    --muted: #a3aba1; --brand: #dbbb80; --mark: #ec9e8c; --string: #a7bc94;
+    --wash: #202521; --hover: #2b302c; --selected: #372f24;
+    --rule: #343a34; --edge: #464c44; --shade: rgb(0 0 0 / 55%);
+    --ring: #dbbb80; --find: #4b3c21;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { min-width: 320px; scrollbar-color: var(--edge) transparent; }
+  body { margin: 0; background: var(--desk); color: var(--ink); font: 13px/1.5 var(--sans); }
+  button, input, textarea, select { color: inherit; font: inherit; }
+  button { border: 0; border-radius: 3px; background: transparent; cursor: pointer; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--ring); outline-offset: 2px;
+  }
+  ::selection { background: var(--selected); color: var(--ink); }
+  button:hover { background: var(--hover); }
+  button:disabled { opacity: .45; cursor: default; }
+  .icon { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .display { width: min(1280px, calc(100% - 72px)); margin: 25px auto 34px; }
+  .preview { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 0 1px 16px; }
+  .preview h1 { margin: 0; font: 600 20px/1.2 var(--serif); }
+  .preview h1 small { margin-left: 13px; color: var(--muted); font: 11px var(--sans); }
+  .themes { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--edge); border-radius: 5px; }
+  .themes button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; color: var(--muted); white-space: nowrap; }
+  .themes button[aria-pressed='true'] { color: var(--ink); background: var(--paper); }
+  .window { position: relative; display: flex; flex-direction: column; min-width: 0; height: max(620px, calc(100dvh - 110px)); overflow: clip; background: var(--paper); border: 1px solid var(--edge); border-radius: 7px; box-shadow: 0 20px 52px -28px var(--shade); }
+  .titlebar { display: flex; align-items: stretch; gap: 12px; min-height: 47px; padding: 0 11px 0 15px; background: var(--bar); border-bottom: 1px solid var(--rule); }
+  .imprint { display: grid; place-items: center; flex: none; color: var(--brand); width: 22px; }
+  .imprint .icon { width: 21px; height: 21px; stroke-width: 1.2; }
+  .tabs { position: relative; display: flex; align-items: stretch; min-width: 0; flex: 1; overflow: hidden; }
+  .tab { display: flex; align-items: center; position: relative; min-width: 0; max-width: 205px; border-right: 1px solid var(--rule); color: var(--muted); }
+  .tab:first-child { border-left: 1px solid var(--rule); }
+  .tab.active { color: var(--ink); background: var(--paper); }
+  .tab-label { display: flex; align-items: center; gap: 7px; height: 100%; min-width: 0; padding: 0 11px 0 14px; text-align: left; border-radius: 0; }
+  .tab-label span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tab-close { display: grid; place-items: center; width: 22px; height: 24px; padding: 0; margin-right: 6px; flex: none; color: var(--muted); }
+  .tab-close .icon { width: 12px; height: 12px; }
+  .tab.active .tab-close { color: var(--ink); }
+  .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--mark); flex: none; }
+  .tab-line { position: absolute; bottom: 0; left: 0; height: 2px; background: var(--brand); pointer-events: none; }
+  .tools { display: flex; align-items: center; gap: 5px; flex: none; }
+  .tools button, .find button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 29px; min-height: 29px; padding: 3px 8px; color: var(--muted); white-space: nowrap; }
+  .tools button:hover, .find button:hover { color: var(--ink); }
+  .tools button[aria-pressed='true'], .find button[aria-pressed='true'] { color: var(--brand); background: var(--selected); }
+  .split { width: 1px; height: 16px; margin: 0 3px; background: var(--rule); }
+  kbd { padding: 1px 4px; border: 1px solid var(--rule); border-radius: 3px; font: 10px/1.35 var(--mono); color: var(--muted); }
+  .find { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 43px; background: var(--bar); padding: 5px 10px; border-bottom: 1px solid var(--rule); }
+  .find input, .popup input { min-width: 0; padding: 5px 9px; border: 1px solid var(--edge); border-radius: 3px; background: var(--paper); outline-offset: 1px; }
+  .find input { width: min(340px, 48vw); }
+  .find output { min-width: 7ch; padding-inline: 5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .find output.error { color: var(--mark); }
+  .scroll { position: relative; overflow: auto; flex: 1; scrollbar-gutter: stable both-edges; }
+  .page { position: relative; max-width: 720px; width: calc(100% - 176px); margin: 0 auto; padding: clamp(38px, 6vh, 68px) 0 56px; }
+  .prose { font: 400 16px/1.8 var(--serif); min-width: 0; }
+  .prose h1 { margin: 0 0 14px; font-size: clamp(29px, 4vw, 40px); line-height: 1.28; letter-spacing: -.025em; font-weight: 600; }
+  .prose h2 { margin: 28px 0 9px; font-size: 22px; line-height: 1.4; font-weight: 600; }
+  .prose h1, .prose h2 { position: relative; scroll-margin-block: 30px; }
+  .prose p { margin: 0 0 14px; }
+  .prose .lead { color: var(--muted); font-size: 17px; }
+  .prose a { color: var(--brand); text-underline-offset: .22em; }
+  .prose blockquote { margin: 20px 0; border-left: 2px solid var(--edge); padding: 1px 0 1px 17px; color: var(--muted); }
+  .line-no { position: absolute; right: calc(100% + 30px); top: 6px; font: 11px/1.5 var(--mono); color: var(--muted); }
+  .mark { position: absolute; left: calc(100% + 28px); top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 36px; height: 30px; color: var(--muted); padding: 0; }
+  .mark i { width: 9px; height: 1px; background: currentColor; }
+  h1 .mark i { width: 14px; }
+  .mark[aria-current='true'] { color: var(--brand); }
+  .mark[aria-current='true'] i { height: 2px; }
+  .code { position: relative; background: var(--wash); border: 1px solid var(--rule); border-radius: 4px; margin: 15px 0 26px; }
+  .code:focus-within { border-color: var(--edge); }
+  .code-top { height: 33px; padding: 0 7px 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--rule); color: var(--muted); font: 12px/1 var(--sans); }
+  .code-top button { display: flex; align-items: center; justify-content: space-between; gap: 7px; height: 26px; width: 128px; padding: 4px 7px; text-align: left; }
+  .code-top button span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .code pre { margin: 0; padding: 12px 14px 14px; overflow-x: auto; font: 13px/1.7 var(--mono); tab-size: 2; }
+  .code code { font: inherit; color: var(--ink); }
+  .kw { color: var(--brand); font-weight: 600; } .str { color: var(--string); } .num { color: var(--mark); } .cm { color: var(--muted); }
+  .prose table { width: 100%; margin: 12px 0 20px; border-collapse: collapse; font-size: 14px; }
+  .prose th, .prose td { padding: 7px 12px; border: 1px solid var(--rule); text-align: left; }
+  .prose th { background: var(--wash); font-weight: 600; }
+  .prose label { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+  .prose label input { accent-color: var(--brand); }
+  .tail { display: grid; place-items: center; margin: 30px 0 0; color: var(--brand); opacity: .45; }
+  .tail .icon { width: 27px; height: 15px; stroke-width: 1; }
+  .source { display: block; width: 100%; min-height: 490px; resize: vertical; border: 0; background: transparent; padding: 0; caret-color: var(--brand); font: 14px/1.75 var(--mono); }
+  .empty { padding: 12vh 0 0; }
+  .empty h1 { font: 600 38px/1.2 var(--serif); margin: 0 0 12px; }
+  .empty p { margin: 0 0 20px; color: var(--muted); }
+  .actions { display: flex; flex-wrap: wrap; gap: 7px; }
+  .actions button { border: 1px solid var(--edge); padding: 5px 12px; }
+  .actions button.primary { border-color: var(--brand); color: var(--paper); background: var(--brand); }
+  .actions button.danger { color: var(--mark); }
+  mark { background: var(--find); color: var(--ink); }
+  mark.current { outline: 1px solid var(--brand); outline-offset: 1px; }
+  dialog { width: min(420px, calc(100% - 30px)); max-height: calc(100% - 30px); color: var(--ink); background: var(--paper); border: 1px solid var(--edge); border-radius: 5px; padding: 0; }
+  dialog::backdrop { background: color-mix(in srgb, var(--desk) 72%, transparent); }
+  dialog > form { padding: 19px; }
+  dialog h2 { margin: 0 0 12px; font: 600 24px/1.25 var(--serif); }
+  dialog p { color: var(--muted); margin: 0 0 15px; }
+  dialog label { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; }
+  dialog hr { border: 0; border-top: 1px solid var(--rule); margin: 6px 0 13px; }
+  dialog ul { padding: 0; margin: 0 0 12px; list-style: none; max-height: min(340px, 48vh); overflow: auto; }
+  .command-query { width: 100%; margin: 0 0 9px; padding: 7px 9px; border: 1px solid var(--edge); border-radius: 3px; background: var(--paper); }
+  dialog li button { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 8px 7px; text-align: left; }
+  .fade[open] { transition: opacity var(--dur) var(--ease); }
+  @starting-style { .fade[open] { opacity: 0; } }
+  .popup { position: fixed; z-index: 2; width: min(218px, calc(100% - 16px)); padding: 6px; border: 1px solid var(--edge); border-radius: 4px; background: var(--paper); transform-origin: var(--origin, top right); }
+  .popup.mouse { transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease); }
+  @starting-style { .popup.mouse { opacity: 0; transform: scale(.97); } }
+  .popup input { width: 100%; margin-bottom: 5px; }
+  .popup ul { padding: 0; margin: 0; list-style: none; overflow: auto; max-height: min(200px, 32vh); }
+  .popup li button { width: 100%; padding: 6px 7px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; text-align: left; }
+  .popup li button.active { background: var(--hover); color: var(--ink); }
+  .popup li button[aria-selected='true'] { color: var(--brand); }
+  .popup [role='status'] { margin: 6px; color: var(--muted); }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+  ::view-transition-new(root) { z-index: 1; }
+  @media (max-width: 860px) { .page { width: calc(100% - 98px); } .mark { left: calc(100% + 8px); } .line-no { right: calc(100% + 16px); } .shortcut { display: none; } }
+  @media (max-width: 620px) { .display { width: calc(100% - 24px); margin: 13px auto; } .window { height: max(560px, calc(100dvh - 74px)); } .preview { padding-bottom: 10px; } .preview h1 small { display: none; } .titlebar { gap: 5px; padding: 0 4px; } .imprint, .tab-close, .narrow-hide, .mark, .line-no { display: none; } .tab-label { padding: 0 6px; } .tools { gap: 1px; } .tools button { padding: 3px 5px; } .split { margin: 0 1px; } .page { width: calc(100% - 32px); padding-top: 28px; } .find input { width: min(320px, 35vw); } }
+  @media (prefers-reduced-motion: reduce) { @starting-style { .popup.mouse { transform: none; } } }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="flower" viewBox="0 0 24 24"><path d="M12 19c0-7-1-9-5-10-3-1-4 1-2 3 2 2 5 1 7 0 2 1 5 2 7 0 2-2 1-4-2-3-4 1-5 3-5 10Z M12 12c-5-4 0-9 0-9s5 5 0 9Z"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M20.5 15a8.8 8.8 0 0 1-11.6-11.5 9 9 0 1 0 11.6 11.5Z"/></symbol>
+  <symbol id="find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4 9-9"/></symbol>
+  <symbol id="code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+</svg>
+<main class="display">
+  <header class="preview">
+    <h1>尾花<small>编辑器设计稿</small></h1>
+    <div class="themes" role="group" aria-label="预览主题">
+      <button type="button" data-theme-choice="light" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#sun"/></svg>纸白</button>
+      <button type="button" data-theme-choice="dark" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#moon"/></svg>夜墨</button>
+    </div>
+  </header>
+  <section class="window" aria-label="尾花编辑器">
+    <header class="titlebar">
+      <span class="imprint" aria-hidden="true"><svg class="icon"><use href="#flower"/></svg></span>
+      <div class="tabs" role="tablist" aria-label="打开的文档"><span class="tab-line" aria-hidden="true"></span></div>
+      <nav class="tools" aria-label="编辑器操作">
+        <button id="open" type="button" title="打开文件（Ctrl+O）">打开</button>
+        <button id="recent" class="narrow-hide" type="button" title="最近文档">最近</button>
+        <span class="split" aria-hidden="true"></span>
+        <button id="mode" type="button" aria-label="视图：跟随光标" title="切换呈现方式（Ctrl+/）">跟随</button>
+        <button id="search-toggle" type="button" aria-label="查找" aria-expanded="false" aria-controls="findbar" title="查找（Ctrl+F）"><svg class="icon" aria-hidden="true"><use href="#find"/></svg></button>
+        <button id="palette" type="button" aria-label="命令面板" title="命令面板（Ctrl+K）"><svg class="icon" aria-hidden="true"><use href="#more"/></svg><kbd class="shortcut" aria-hidden="true">Ctrl K</kbd></button>
+      </nav>
+    </header>
+    <form id="findbar" class="find" role="search" hidden>
+      <input id="query" aria-label="查找正文" placeholder="查找正文" autocomplete="off">
+      <button id="regex" type="button" aria-label="正则表达式" aria-pressed="false" title="正则表达式">.*</button>
+      <output id="find-count" aria-live="polite"></output>
+      <button id="previous" type="button" aria-label="上一处"><svg class="icon" aria-hidden="true"><use href="#up"/></svg></button>
+      <button id="next" type="submit" aria-label="下一处"><svg class="icon" aria-hidden="true"><use href="#down"/></svg></button>
+      <button id="find-close" type="button" aria-label="关闭查找"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+    </form>
+    <div class="scroll" tabindex="0" aria-label="文档正文">
+      <div class="page">
+        <article id="prose" class="prose" aria-label="渲染视图"></article>
+        <textarea id="source" class="source" aria-label="Markdown 源码" spellcheck="false" hidden></textarea>
+        <div id="empty" class="empty" hidden><h1>从一张白纸开始</h1><p>新建一页，或者打开一份 Markdown 文档。</p><div class="actions"><button id="blank-new" type="button" class="primary">新建</button><button id="blank-open" type="button">打开</button></div></div>
+      </div>
+    </div>
+  </section>
+</main>
+<dialog id="actions" aria-labelledby="actions-title">
+  <form method="dialog"><h2 id="actions-title">命令面板</h2><input id="command-query" class="command-query" aria-label="搜索命令或标题" placeholder="搜索命令或标题" autocomplete="off"><ul id="action-items"></ul><p id="command-empty" role="status" hidden>没有匹配项</p><div class="actions"><button value="cancel">关闭</button></div></form>
+</dialog>
+<dialog id="settings" class="fade" aria-labelledby="settings-title">
+  <form method="dialog"><h2 id="settings-title">设置</h2><label>主题<select id="setting-theme"><option value="light">纸白</option><option value="dark">夜墨</option></select></label><label>正文字号<input id="font-size" type="range" min="14" max="20" value="16"></label><hr><div class="actions"><button class="primary" value="done">完成</button></div></form>
+</dialog>
+<dialog id="confirm" class="fade" aria-labelledby="confirm-title">
+  <form method="dialog"><h2 id="confirm-title">保存这份文档？</h2><p id="confirm-copy"></p><div class="actions"><button value="cancel" autofocus>取消</button><button value="discard" class="danger">不保存</button><button value="save" class="primary">保存</button></div></form>
+</dialog>
+<div id="language" class="popup" hidden>
+  <input id="language-query" aria-label="搜索语言" autocomplete="off" placeholder="搜索语言" role="combobox" aria-controls="language-list" aria-expanded="false" aria-autocomplete="list">
+  <ul id="language-list" role="listbox" aria-label="代码语言"></ul>
+  <p id="language-empty" role="status" hidden>没有匹配的语言</p>
+</div>
+<script>
+  const $ = selector => document.querySelector(selector)
+  const root = document.documentElement
+  const scroll = $('.scroll')
+  const prose = $('#prose')
+  const source = $('#source')
+  const tabs = $('.tabs')
+  const line = $('.tab-line')
+  const media = matchMedia('(prefers-reduced-motion: reduce)')
+  const icon = name => `<svg class="icon" aria-hidden="true"><use href="#${name}"/></svg>`
+  const escape = text => text.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character])
+  const initial = {
+    title: '尾花手记.md', dirty: true, scroll: 0,
+    text: [
+      '# 一页写作手记', '', '好的编辑器像一张平整的纸。标题、引文和代码各在其位，目光顺着文字往下走。', '',
+      '> 写的时候只管写，回头再替句子留出呼吸的地方。', '', '## 留一段代码', '排版笔记里也会有代码。关键字、字符串和字面量在纸白与夜墨下各有可辨的颜色。', '',
+      '```typescript', 'const page: string = "tailpiece";', 'const lineWidth = 68;', 'const showTail = true;', '```', '',
+      '## 交稿前', '| 检查项 | 状态 |', '| --- | --- |', '| 纸白与夜墨 | 可切换 |', '| 代码与表格 | 已排版 |', '', '- [x] 整理标题层级', '- [ ] 通读最后一遍',
+    ].join('\n'),
+  }
+  const notes = {
+    title: '读书札记.md', dirty: false, scroll: 0,
+    text: '# 读书札记\n\n把读到的句子和自己的想法放在同一页，留一点地方给下次重读。\n\n## 关于留白\n空处能让相邻的两段各自成立。\n\n> 合上书以后记得住的，常常是一段文字的节奏。\n\n## 下次读到这里\n- [ ] 写下一个想继续追问的问题',
+  }
+  const samples = [initial, notes]
+  const docs = [...samples]
+  const modes = [{ label: '跟随', name: '跟随光标' }, { label: '渲染', name: '全部渲染' }, { label: '源码', name: '全部源码' }]
+  const languages = { typescript: 'TypeScript', javascript: 'JavaScript', python: 'Python', json: 'JSON', text: '纯文本' }
+  let active = initial
+  let mode = 0
+  let matchIndex = 0
+  let pendingClose = null
+  let langButton = null
+  let langLine = 0
+  let langIndex = 0
+  let themeTransition = null
+
+  function setTheme(theme, event) {
+    if (root.dataset.theme === theme) return
+    themeTransition?.skipTransition()
+    const apply = () => {
+      root.dataset.theme = theme
+      $('#setting-theme').value = theme
+      document.querySelectorAll('[data-theme-choice]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.themeChoice === theme)))
+    }
+    if (!event?.detail || media.matches || !document.startViewTransition) { apply(); return }
+    const { clientX: x, clientY: y } = event
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+    const transition = document.startViewTransition(apply)
+    themeTransition = transition
+    transition.ready.then(() => {
+      root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] }, { duration: 620, easing: 'cubic-bezier(.16,.68,.2,1)', pseudoElement: '::view-transition-new(root)' })
+    }).catch(() => {})
+    transition.finished.finally(() => { if (themeTransition === transition) themeTransition = null })
+  }
+
+  function highlight(text, lang) {
+    if (lang === 'text') return escape(text)
+    const tokens = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\/\/[^\n]*|#[^\n]*)|\b(const|let|return|def|import|from|function|string|number|boolean)\b|\b(true|false|null|True|False|None|\d+(?:\.\d+)?)\b/g
+    let offset = 0
+    let result = ''
+    for (const match of text.matchAll(tokens)) {
+      result += escape(text.slice(offset, match.index))
+      const style = match[1] ? 'str' : match[2] ? 'cm' : match[3] ? 'kw' : 'num'
+      result += `<span class="${style}">${escape(match[0])}</span>`
+      offset = match.index + match[0].length
+    }
+    return result + escape(text.slice(offset))
+  }
+
+  function codeMarkup(body, lang, index) {
+    const label = escape(Object.hasOwn(languages, lang) ? languages[lang] : lang)
+    return `<div class="code"><div class="code-top"><span>代码</span><button type="button" data-language="${index}" aria-haspopup="listbox" aria-expanded="false" aria-label="代码语言：${label}">${icon('code')}<span>${label}</span>${icon('down')}</button></div><pre><code>${highlight(body, lang)}</code></pre></div>`
+  }
+
+  function render() {
+    closeLanguage()
+    $('#empty').hidden = Boolean(active)
+    source.hidden = !active || mode !== 2
+    prose.hidden = !active || mode === 2
+    if (!active) { prose.innerHTML = ''; return }
+    if (mode === 2) { source.value = active.text; updateFind(); return }
+    const rows = active.text.split('\n')
+    const html = []
+    const cellText = row => row.slice(1, -1).split('|').map(cell => escape(cell.trim()))
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index]
+      const fence = row.match(/^```(\w*)/)
+      const heading = row.match(/^(#{1,2}) (.*)/)
+      const task = row.match(/^- \[([ x])\] (.*)/i)
+      if (fence) {
+        const start = index++
+        const body = []
+        while (index < rows.length && !rows[index].startsWith('```')) body.push(rows[index++])
+        html.push(codeMarkup(body.join('\n'), fence[1] || 'text', start))
+      } else if (heading) {
+        const level = heading[1].length
+        html.push(`<h${level} id="heading-${index}" tabindex="-1"><span class="line-no" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span>${escape(heading[2])}<button class="mark" type="button" data-heading="${index}" title="${escape(heading[2])}" aria-label="跳转到 ${escape(heading[2])}"><i></i></button></h${level}>`)
+      } else if (row.startsWith('|') && rows[index + 1]?.match(/^\|[\s:|-]+\|$/)) {
+        const head = cellText(row).map(cell => `<th scope="col">${cell}</th>`).join('')
+        const body = []; index += 2
+        while (rows[index]?.startsWith('|')) body.push(`<tr>${cellText(rows[index++]).map(cell => `<td>${cell}</td>`).join('')}</tr>`)
+        index--
+        html.push(`<table><thead><tr>${head}</tr></thead><tbody>${body.join('')}</tbody></table>`)
+      } else if (task) {
+        html.push(`<label><input type="checkbox" data-task="${index}"${task[1].toLowerCase() === 'x' ? ' checked' : ''}><span>${escape(task[2])}</span></label>`)
+      } else if (row.startsWith('> ')) {
+        html.push(`<blockquote>${escape(row.slice(2))}</blockquote>`)
+      } else if (row.trim()) {
+        html.push(`<p${index === 2 ? ' class="lead"' : ''}>${escape(row)}</p>`)
+      }
+    }
+    if (mode === 0) html.push(`<div class="tail" aria-hidden="true">${icon('flower')}</div>`)
+    prose.innerHTML = html.join('')
+    updateOutline()
+    updateFind()
+  }
+
+  function positionLine(pointer = false) {
+    const tab = tabs.querySelector('.tab.active')
+    const old = line.getBoundingClientRect()
+    line.getAnimations().forEach(animation => animation.cancel())
+    line.hidden = !tab
+    if (!tab) return
+    line.style.width = `${tab.offsetWidth}px`
+    line.style.transform = `translateX(${tab.offsetLeft}px)`
+    if (!pointer || media.matches || !old.width) return
+    const delta = old.left - line.getBoundingClientRect().left
+    if (delta) line.animate({ transform: [`translateX(${tab.offsetLeft + delta}px)`, line.style.transform] }, { duration: 150, easing: 'cubic-bezier(.2,0,0,1)' })
+  }
+
+  function renderTabs(pointer = false) {
+    const focused = tabs.contains(document.activeElement)
+    const items = docs.map((doc, index) => `<div class="tab${doc === active ? ' active' : ''}" role="presentation"><button class="tab-label" role="tab" aria-selected="${doc === active}" tabindex="${doc === active ? 0 : -1}" type="button" data-tab="${index}" title="${escape(doc.title)}"><span>${escape(doc.title)}</span>${doc.dirty ? '<span class="dot" aria-label="未保存"></span>' : ''}</button><button class="tab-close" type="button" data-close="${index}" aria-label="关闭 ${escape(doc.title)}">${icon('close')}</button></div>`)
+    tabs.querySelectorAll('.tab').forEach(tab => tab.remove())
+    line.insertAdjacentHTML('beforebegin', items.join(''))
+    positionLine(pointer)
+    if (focused) tabs.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true })
+  }
+
+  function activate(doc, pointer = false) {
+    if (active) active.scroll = scroll.scrollTop
+    active = doc
+    matchIndex = 0
+    renderTabs(pointer)
+    render()
+    scroll.scrollTop = active?.scroll || 0
+    updateOutline()
+  }
+
+  function openDoc(doc) {
+    if (!docs.includes(doc)) docs.push(doc)
+    activate(doc)
+  }
+
+  function removeDoc(doc) {
+    const index = docs.indexOf(doc)
+    if (index < 0) return
+    docs.splice(index, 1)
+    if (active === doc) activate(docs[Math.min(index, docs.length - 1)] || null)
+    else renderTabs()
+  }
+
+  function closeDoc(doc) {
+    if (!doc) return
+    if (!doc.dirty) { removeDoc(doc); return }
+    pendingClose = doc
+    $('#confirm').returnValue = 'cancel'
+    $('#confirm-copy').textContent = `「${doc.title}」有未保存的改动。`
+    $('#confirm').showModal()
+  }
+
+  function assignText(text) {
+    if (!active || active.text === text) return
+    active.text = text
+    if (!active.dirty) { active.dirty = true; renderTabs() }
+  }
+
+  function updateOutline() {
+    const marks = Array.from(prose.querySelectorAll('[data-heading]'))
+    const top = scroll.getBoundingClientRect().top + 92
+    const current = marks.filter(mark => mark.parentElement.getBoundingClientRect().top <= top).at(-1) || marks[0]
+    for (const mark of marks) mark.toggleAttribute('data-current', mark === current)
+    for (const mark of marks) mark.setAttribute('aria-current', String(mark === current))
+  }
+
+  function updateFind(step = 0) {
+    const bar = $('#findbar')
+    const output = $('#find-count')
+    const query = $('#query').value
+    prose.querySelectorAll('mark').forEach(mark => {
+      const parent = mark.parentNode
+      mark.replaceWith(mark.textContent)
+      parent.normalize()
+    })
+    let count = 0
+    let error = false
+    const matches = []
+    if (query && !bar.hidden && active) {
+      try {
+        const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const pattern = new RegExp($('#regex').getAttribute('aria-pressed') === 'true' ? query : literal, 'giu')
+        if (mode === 2) {
+          matches.push(...Array.from(source.value.matchAll(pattern)).filter(match => match[0]))
+        } else {
+          const walker = document.createTreeWalker(prose, NodeFilter.SHOW_TEXT, {
+            acceptNode: node => node.parentElement.closest('button, .line-no, .code-top') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+          })
+          const nodes = []
+          while (walker.nextNode()) nodes.push(walker.currentNode)
+          for (const node of nodes) {
+            const found = Array.from(node.data.matchAll(pattern)).filter(match => match[0])
+            for (const match of found.reverse()) {
+              const piece = node.splitText(match.index)
+              piece.splitText(match[0].length)
+              const mark = document.createElement('mark')
+              mark.textContent = match[0]
+              piece.replaceWith(mark)
+            }
+          }
+          matches.push(...prose.querySelectorAll('mark'))
+        }
+        count = matches.length
+      } catch (cause) {
+        if (!(cause instanceof SyntaxError)) throw cause
+        error = true
+      }
+    }
+    if (count) {
+      matchIndex = (matchIndex + step + count) % count
+      const match = matches[matchIndex]
+      if (mode === 2) source.setSelectionRange(match.index, match.index + match[0].length)
+      else {
+        match.classList.add('current')
+        if (step) match.scrollIntoView({ block: 'nearest' })
+      }
+    } else matchIndex = 0
+    output.textContent = error ? '正则无效' : !query ? '' : count ? `${matchIndex + 1} / ${count}` : '无结果'
+    output.classList.toggle('error', error)
+    $('#previous').disabled = $('#next').disabled = !count
+  }
+
+  function showFind(show) {
+    $('#findbar').hidden = !show
+    $('#search-toggle').setAttribute('aria-expanded', String(show))
+    if (show) { $('#query').focus(); $('#query').select() }
+    else scroll.focus({ preventScroll: true })
+    updateFind()
+  }
+
+  function closeLanguage(restore = false) {
+    if (!langButton) return
+    $('#language').hidden = true
+    $('#language-query').setAttribute('aria-expanded', 'false')
+    langButton.setAttribute('aria-expanded', 'false')
+    if (restore) langButton.focus({ preventScroll: true })
+    langButton = null
+  }
+
+  function languageOptions() {
+    const query = $('#language-query').value.trim().toLowerCase()
+    const current = active.text.split('\n')[langLine].slice(3) || 'text'
+    const options = Object.entries(languages).filter(([id, label]) => `${id} ${label}`.toLowerCase().includes(query))
+    langIndex = Math.max(0, Math.min(langIndex, options.length - 1))
+    $('#language-list').innerHTML = options.map(([id, label], index) => `<li role="presentation"><button id="lang-${id}" class="${index === langIndex ? 'active' : ''}" role="option" aria-selected="${id === current}" data-pick="${id}" tabindex="-1" type="button">${label}${id === current ? icon('check') : ''}</button></li>`).join('')
+    $('#language-empty').hidden = Boolean(options.length)
+    const input = $('#language-query')
+    if (options.length) input.setAttribute('aria-activedescendant', `lang-${options[langIndex][0]}`)
+    else input.removeAttribute('aria-activedescendant')
+  }
+
+  function openLanguage(button, pointer) {
+    const wasOpen = langButton === button
+    closeLanguage()
+    if (wasOpen) return
+    langButton = button
+    langLine = Number(button.dataset.language)
+    langIndex = 0
+    const menu = $('#language')
+    menu.classList.toggle('mouse', pointer)
+    menu.hidden = false
+    $('#language-query').value = ''
+    languageOptions()
+    const rect = button.getBoundingClientRect()
+    const below = rect.bottom + 4
+    const above = rect.top - 4 - menu.offsetHeight
+    const flipped = below + menu.offsetHeight > innerHeight - 8 && above >= 8
+    menu.style.left = `${Math.max(8, Math.min(rect.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8))}px`
+    menu.style.top = `${Math.max(8, Math.min(flipped ? above : below, innerHeight - menu.offsetHeight - 8))}px`
+    menu.style.setProperty('--origin', flipped ? 'bottom right' : 'top right')
+    button.setAttribute('aria-expanded', 'true')
+    $('#language-query').setAttribute('aria-expanded', 'true')
+    $('#language-query').focus({ preventScroll: true })
+  }
+
+  function pickLanguage(lang) {
+    const index = langLine
+    const rows = active.text.split('\n')
+    rows[index] = `\`\`\`${lang}`
+    assignText(rows.join('\n'))
+    render()
+    prose.querySelector(`[data-language="${index}"]`)?.focus({ preventScroll: true })
+  }
+
+  function newDoc() {
+    const number = docs.filter(doc => doc.title.startsWith('未命名')).length + 1
+    openDoc({ title: number === 1 ? '未命名.md' : `未命名 ${number}.md`, text: '', dirty: false, scroll: 0 })
+    if (mode !== 2) changeMode(2)
+    source.focus()
+  }
+
+  function openActions(kind) {
+    const items = $('#action-items')
+    const dialog = $('#actions')
+    const commands = {
+      new: ['新建文档', ''], open: ['打开示例文档', 'Ctrl O'], recent: ['最近文档', ''],
+      find: ['查找', 'Ctrl F'], mode: ['切换呈现方式', 'Ctrl /'], settings: ['设置', 'Ctrl ,'],
+      light: ['切换到纸白', ''], dark: ['切换到夜墨', ''],
+    }
+    const query = $('#command-query')
+    const isPalette = kind === 'palette'
+    const headings = Array.from(prose.querySelectorAll('[data-heading]')).map(button => `<li><button type="button" data-jump="${button.dataset.heading}">跳到 ${escape(button.title)}</button></li>`)
+    items.innerHTML = isPalette
+      ? Object.entries(commands).map(([action, [label, shortcut]]) => `<li><button type="button" data-action="${action}">${label}${shortcut ? `<kbd>${shortcut}</kbd>` : ''}</button></li>`).concat(headings).join('')
+      : samples.map((doc, index) => `<li><button type="button" data-sample="${index}">${escape(doc.title)}</button></li>`).join('')
+    $('#actions-title').textContent = isPalette ? '命令面板' : kind === 'recent' ? '最近文档' : '打开示例文档'
+    query.hidden = !isPalette
+    query.value = ''
+    $('#command-empty').hidden = true
+    if (!dialog.open) dialog.showModal()
+    if (isPalette) query.focus()
+    else items.querySelector('button')?.focus()
+  }
+
+  function changeMode(index = (mode + 1) % modes.length) {
+    mode = index
+    $('#mode').textContent = modes[mode].label
+    $('#mode').setAttribute('aria-label', `视图：${modes[mode].name}`)
+    render()
+  }
+
+  document.querySelectorAll('[data-theme-choice]').forEach(button => button.addEventListener('click', event => setTheme(button.dataset.themeChoice, event)))
+  $('#setting-theme').addEventListener('change', event => setTheme(event.target.value))
+  $('#font-size').addEventListener('input', event => { prose.style.fontSize = `${event.target.value}px` })
+  $('#open').onclick = () => openActions('open')
+  $('#recent').onclick = () => openActions('recent')
+  $('#palette').onclick = () => openActions('palette')
+  $('#mode').onclick = () => changeMode()
+  $('#blank-new').onclick = newDoc
+  $('#blank-open').onclick = () => openActions('open')
+  $('#search-toggle').onclick = () => showFind($('#findbar').hidden)
+  $('#find-close').onclick = () => showFind(false)
+  $('#query').oninput = () => { matchIndex = 0; updateFind() }
+  $('#regex').onclick = event => { const button = event.currentTarget; button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true')); matchIndex = 0; updateFind() }
+  $('#findbar').onsubmit = event => { event.preventDefault(); updateFind(1) }
+  $('#previous').onclick = () => updateFind(-1)
+  source.oninput = () => { assignText(source.value); updateFind() }
+  scroll.addEventListener('scroll', () => { closeLanguage(); updateOutline() }, { passive: true })
+  addEventListener('resize', () => { closeLanguage(); positionLine() })
+  tabs.onclick = event => {
+    const tab = event.target.closest('[data-tab]')
+    const close = event.target.closest('[data-close]')
+    if (tab && docs[tab.dataset.tab] !== active) activate(docs[tab.dataset.tab], Boolean(event.detail))
+    if (close) closeDoc(docs[close.dataset.close])
+  }
+  prose.onclick = event => {
+    const button = event.target.closest('[data-language]')
+    const mark = event.target.closest('[data-heading]')
+    if (button) openLanguage(button, Boolean(event.detail))
+    if (mark) mark.parentElement.scrollIntoView({ block: 'start' })
+  }
+  prose.onchange = event => {
+    const task = event.target.closest('[data-task]')
+    if (!task) return
+    const rows = active.text.split('\n')
+    rows[task.dataset.task] = rows[task.dataset.task].replace(/^(- \[)[ x](\])/i, `$1${task.checked ? 'x' : ' '}$2`)
+    assignText(rows.join('\n'))
+  }
+  $('#confirm').addEventListener('close', event => {
+    const action = event.currentTarget.returnValue
+    const doc = pendingClose
+    pendingClose = null
+    if (!doc || action === 'cancel' || !action) return
+    if (action === 'save') { doc.savedText = doc.text; doc.dirty = false }
+    if (action === 'discard' && samples.includes(doc)) {
+      doc.text = doc.savedText
+      doc.dirty = false
+    }
+    removeDoc(doc)
+  })
+  $('#command-query').oninput = event => {
+    const query = event.target.value.trim().toLowerCase()
+    const rows = [...$('#action-items').children]
+    rows.forEach(row => { row.hidden = !row.textContent.toLowerCase().includes(query) })
+    $('#command-empty').hidden = rows.some(row => !row.hidden)
+  }
+  $('#command-query').onkeydown = event => {
+    if (event.key !== 'Enter' && event.key !== 'ArrowDown') return
+    event.preventDefault()
+    const first = $('#action-items').querySelector('li:not([hidden]) button')
+    if (event.key === 'Enter') first?.click()
+    else first?.focus()
+  }
+  $('#action-items').onclick = event => {
+    const button = event.target.closest('button')
+    if (!button) return
+    $('#actions').close()
+    if (button.dataset.sample !== undefined) { openDoc(samples[button.dataset.sample]); return }
+    if (button.dataset.jump !== undefined) {
+      const heading = $(`#heading-${button.dataset.jump}`)
+      heading?.focus({ preventScroll: true })
+      heading?.scrollIntoView({ block: 'start' })
+      return
+    }
+    const action = button.dataset.action
+    if (action === 'new') newDoc()
+    if (action === 'open' || action === 'recent') openActions(action)
+    if (action === 'find') showFind(true)
+    if (action === 'mode') changeMode()
+    if (action === 'settings') $('#settings').showModal()
+    if (action === 'light' || action === 'dark') setTheme(action)
+  }
+  $('#language-query').oninput = () => { langIndex = 0; languageOptions() }
+  $('#language-list').onmousedown = event => { if (event.target.closest('button')) event.preventDefault() }
+  $('#language-list').onclick = event => { const button = event.target.closest('[data-pick]'); if (button) pickLanguage(button.dataset.pick) }
+  $('#language-query').onkeydown = event => {
+    const options = Array.from($('#language-list').querySelectorAll('button'))
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeLanguage(true); return }
+    if (event.key === 'Tab') { closeLanguage(true); return }
+    if (!options.length) return
+    if (event.key === 'Enter') { event.preventDefault(); pickLanguage(options[langIndex].dataset.pick) }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      langIndex = (langIndex + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length
+      options.forEach((button, index) => button.classList.toggle('active', index === langIndex))
+      event.target.setAttribute('aria-activedescendant', options[langIndex].id)
+      options[langIndex].scrollIntoView({ block: 'nearest' })
+    }
+  }
+  document.addEventListener('pointerdown', event => {
+    if (langButton && !langButton.contains(event.target) && !$('#language').contains(event.target)) closeLanguage()
+  })
+  document.addEventListener('keydown', event => {
+    if (document.querySelector('dialog[open]') || event.isComposing) return
+    if (event.key === 'Escape' && !$('#findbar').hidden) { event.preventDefault(); showFind(false); return }
+    if (event.target.closest('[role="tab"]') && ['ArrowLeft', 'ArrowRight'].includes(event.key) && docs.length) {
+      event.preventDefault(); activate(docs[(docs.indexOf(active) + (event.key === 'ArrowRight' ? 1 : -1) + docs.length) % docs.length]); return
+    }
+    if (!event.ctrlKey && !event.metaKey) return
+    const key = event.key.toLowerCase()
+    if (!['k', 'f', 'o', 's', '/', ',', 'tab', 'w'].includes(key)) return
+    event.preventDefault()
+    if (key === 'k') openActions('palette')
+    if (key === 'f') showFind(true)
+    if (key === 'o') openActions('open')
+    if (key === '/') changeMode()
+    if (key === ',') $('#settings').showModal()
+    if (key === 'w') closeDoc(active)
+    if (key === 's' && active) { active.savedText = active.text; active.dirty = false; renderTabs() }
+    if (key === 'tab' && docs.length) activate(docs[(docs.indexOf(active) + (event.shiftKey ? -1 : 1) + docs.length) % docs.length])
+  })
+  samples.forEach(doc => { doc.savedText = doc.text })
+  renderTabs()
+  render()
+</script>
+</body>
+</html>

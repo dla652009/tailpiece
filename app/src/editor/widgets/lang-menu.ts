@@ -30,6 +30,9 @@ export function shortLang(lang: string): string {
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
+/** 每份菜单一对唯一 id（listbox / option）：同一时刻只开一个，但 id 不能靠数量猜 */
+let seq = 0
+
 /** 官方单色图标；没有就退成一枚缩写小牌。 */
 function iconNode(lang: string): SVGElement | HTMLElement {
   const path = LANG_ICON_PATHS[lang]
@@ -104,23 +107,34 @@ export function createLangMenu(options: {
 
   const menu = document.createElement('div')
   menu.className = 'tp-lang-menu'
-  menu.setAttribute('role', 'listbox')
   menu.hidden = true
 
-  // 框内搜索：35 种语言靠滚动找太慢，输入几个字母就能收窄
+  // 搜索框既过滤列表，也就是这枚 listbox 的 combobox：
+  // 「光标停在哪一行」既要有底纹（.is-active），也要有 aria-activedescendant 让读屏念出来。
+  // listbox 的角色挂在列表本身而不是外框上——外框里还有搜索框，listbox 不该包着 textbox。
+  const uid = `tp-lang-${++seq}`
   const search = document.createElement('input')
   search.type = 'text'
   search.className = 'tp-lang-search'
   search.placeholder = '搜索语言'
   search.spellcheck = false
   search.setAttribute('aria-label', '搜索语言')
+  search.setAttribute('role', 'combobox')
+  search.setAttribute('aria-autocomplete', 'list')
+  search.setAttribute('aria-controls', `${uid}-list`)
+  search.setAttribute('aria-expanded', 'false')
 
   const list = document.createElement('div')
   list.className = 'tp-lang-list'
+  list.id = `${uid}-list`
+  list.setAttribute('role', 'listbox')
+  list.setAttribute('aria-label', '代码语言')
 
   const empty = document.createElement('div')
   empty.className = 'tp-lang-empty'
   empty.textContent = '没有匹配'
+  // 过滤到一条不剩时，除了画面上那行字，也要让读屏说一句
+  empty.setAttribute('role', 'status')
 
   menu.append(search, list, empty)
 
@@ -156,6 +170,14 @@ export function createLangMenu(options: {
       row.el.classList.toggle('is-active', index === active)
       row.el.setAttribute('aria-selected', String(row.value === current))
     })
+    // 一条都没匹配时没有"当前行"，combobox 就不该指着一个 id
+    if (rows.length === 0)
+      return
+    const row = rows[active]
+    if (row && !row.el.hidden)
+      search.setAttribute('aria-activedescendant', row.el.id)
+    else
+      search.removeAttribute('aria-activedescendant')
   }
 
   // 过滤之后光标要落在第一条可见项上，否则回车会选中一条被藏起来的行
@@ -182,20 +204,40 @@ export function createLangMenu(options: {
     rows[active]?.el.scrollIntoView({ block: 'nearest' })
   }
 
+  /**
+   * 摆位：贴着触发器的右下角，再夹进窗口。
+   *
+   * 三条都要，缺一条就会"跑出屏幕"：
+   * - 水平贴**触发器的右缘**（触发器在代码框右上角，列表右对齐才像从它下面抽出来的），
+   *   而不是左缘对齐——左缘对齐在窄窗里会先撞右墙再往回推，看起来和触发器错位一截；
+   * - 垂直先翻后夹：下方塞不下就翻到上面，上下都塞不下（窗口很矮）就直接夹在窗口里；
+   * - 两个方向都用满 `MARGIN`，别让最后一行贴死窗边。
+   */
   const place = (): void => {
     const rect = btn.getBoundingClientRect()
     const width = menu.offsetWidth || 184
     const height = menu.offsetHeight || 292
-    // 贴着触发器的右下角，两边各夹一次：靠窗边的代码块也别把列表挤出屏幕
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))
-    const below = rect.bottom + 4
-    const above = rect.top - height - 4
-    const top = below + height > window.innerHeight - 8 && above > 8 ? above : below
+    const margin = 8
+    const gap = 4
+
+    const left = Math.max(margin, Math.min(rect.right - width, window.innerWidth - width - margin))
+    const below = rect.bottom + gap
+    const above = rect.top - height - gap
+    const flipped = below + height > window.innerHeight - margin && above >= margin
+    const top = Math.max(margin, Math.min(flipped ? above : below, window.innerHeight - height - margin))
+
     menu.style.left = `${Math.round(left)}px`
     menu.style.top = `${Math.round(top)}px`
+    // 从触发方那一角展开：向下开钉住右上，翻到上方时钉住右下
+    menu.style.setProperty('--origin', flipped ? 'bottom right' : 'top right')
   }
 
-  const close = (): void => {
+  /**
+   * 收起。
+   *
+   * 菜单还持有键盘焦点时，收起后还给触发器。点到其他控件时由该控件接管。
+   */
+  const close = (restore = false): void => {
     if (!open)
       return
     open = false
@@ -203,9 +245,17 @@ export function createLangMenu(options: {
     menu.hidden = true
     menu.remove()
     btn.setAttribute('aria-expanded', 'false')
+    search.setAttribute('aria-expanded', 'false')
+    if (restore)
+      btn.focus({ preventScroll: true })
     window.removeEventListener('pointerdown', onOutside, true)
     window.removeEventListener('scroll', onScroll, true)
-    window.removeEventListener('resize', close)
+    window.removeEventListener('resize', onResize)
+  }
+
+  // 监听器会把 Event 当实参塞进来，直接挂 close 等于"窗口一动就把焦点抢回触发器"
+  function onResize(): void {
+    close(menu.contains(document.activeElement))
   }
 
   function onOutside(event: Event): void {
@@ -221,11 +271,12 @@ export function createLangMenu(options: {
     const target = event.target
     if (target instanceof Node && menu.contains(target))
       return
-    close()
+    close(menu.contains(document.activeElement))
   }
 
   const pick = (lang: string): void => {
-    close()
+    // 选完把焦点交回触发器：接着按 ↑↓/Tab 的人不该落到 <body> 上
+    close(true)
     if (lang === current)
       return
     current = lang
@@ -233,15 +284,19 @@ export function createLangMenu(options: {
     options.onChange(lang)
   }
 
-  const openMenu = (): void => {
+  const openMenu = (pointer: boolean): void => {
     if (open)
       return
     open = true
+    // 只有鼠标展开才挂入场动效（markdown.css 的 .is-mouse）：键盘展开要立刻能用
+    menu.classList.toggle('is-mouse', pointer)
     if (rows.length === 0) {
       for (const item of CODE_LANGS) {
         const row = document.createElement('button')
         row.type = 'button'
+        row.tabIndex = -1
         row.className = 'tp-lang-item'
+        row.id = `${uid}-${item.value}`
         row.setAttribute('role', 'option')
         const name = document.createElement('span')
         name.className = 'tp-lang-name'
@@ -258,25 +313,30 @@ export function createLangMenu(options: {
     applyFilter()
     place()
     btn.setAttribute('aria-expanded', 'true')
+    search.setAttribute('aria-expanded', 'true')
     search.focus({ preventScroll: true })
     window.addEventListener('pointerdown', onOutside, true)
     window.addEventListener('scroll', onScroll, true)
-    window.addEventListener('resize', close)
+    window.addEventListener('resize', onResize)
   }
 
-  btn.addEventListener('click', () => (open ? close() : openMenu()))
+  // 鼠标点开（detail > 0）才带入场动效；键盘 Enter/Space 触发的 click 是 detail = 0
+  btn.addEventListener('click', (event: MouseEvent) => (open ? close() : openMenu(event.detail > 0)))
 
   // 键盘：← → 之类留给正文，这里只管展开、上下选、回车确认、Esc 收起
   const onKey = (event: KeyboardEvent): void => {
+    if (event.isComposing || event.keyCode === 229)
+      return
     if (event.key === 'Escape') {
       event.preventDefault()
-      close()
+      // 键盘收起要回到触发器，否则焦点随菜单一起消失
+      close(true)
       return
     }
     if (!open) {
       if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
         event.preventDefault()
-        openMenu()
+        openMenu(false)
       }
       return
     }
@@ -285,14 +345,15 @@ export function createLangMenu(options: {
       move(event.key === 'ArrowDown' ? 1 : -1)
       return
     }
-    if (event.key === 'Enter' || event.key === ' ') {
+    if (event.key === 'Enter' || (event.key === ' ' && event.target === btn)) {
       event.preventDefault()
-      // 搜索框里回车：先按精确/前缀匹配挑一条，再不行才用当前高亮
-      pick(rows[active]?.value ?? current)
+      const row = rows[active]
+      if (row)
+        pick(row.value)
       return
     }
     if (event.key === 'Tab')
-      close()
+      close(true)
   }
 
   btn.addEventListener('keydown', onKey)

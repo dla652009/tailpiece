@@ -34,6 +34,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'close': []
+  'restoreFocus': [event: Event]
   'select': [item: PaletteItem]
   'update:open': [value: boolean]
 }>()
@@ -151,7 +152,8 @@ function choose(item: PaletteItem) {
   <Dialog :open="open" @update:open="onOpenChange">
     <DialogContent
       :show-close-button="false"
-      class="palette top-[15vh] max-h-[60vh] w-[min(34rem,calc(100vw-3rem))] max-w-[34rem] sm:max-w-[34rem] translate-y-0 flex-col gap-0 rounded-[var(--radius-ctl)] border-[color:var(--line-strong)] bg-paper p-0 text-ink shadow-none"
+      class="palette top-[15vh] max-h-[60vh] w-[min(34rem,calc(100vw-3rem))] max-w-[34rem] sm:max-w-[34rem] translate-y-0 flex-col gap-0 bg-paper p-0 text-ink"
+      @close-auto-focus="emit('restoreFocus', $event)"
     >
       <DialogHeader class="sr-only">
         <DialogTitle>{{ t('palette.dialog') }}</DialogTitle>
@@ -284,7 +286,6 @@ function choose(item: PaletteItem) {
 }
 
 .palette__row {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -298,23 +299,17 @@ function choose(item: PaletteItem) {
   transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
-/* hover 与键盘落点用同一层底纹：都是「这一行现在归你」 */
+/* 底纹就是这一行的焦点：hover 与键盘落点共用一层，深浅再分 */
 .palette__row:hover,
 .palette__row[data-highlighted] {
   background: var(--hover);
   color: var(--ink);
 }
 
-/* 键盘走到这行时，左缘再立一道 2px 的墨线：底纹说「可以点」，竖线说「按 Enter 就是它」 */
-.palette__row.is-kb[data-highlighted]::before {
-  content: '';
-  position: absolute;
-  top: 6px;
-  bottom: 6px;
-  left: 0;
-  width: 2px;
-  background: var(--brand);
-  border-radius: 1px;
+/* 指针停在哪儿是暂时的，键盘落点是要按 Enter 的：同一层底纹，深一档就分清了两件事。
+   （不在圆角盒子左缘镶竖线——那是给行贴一条边，不是这套设计的笔法。） */
+.palette__row.is-kb[data-highlighted] {
+  background: var(--active);
 }
 
 .palette__label {

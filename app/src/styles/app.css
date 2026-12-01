@@ -7,9 +7,10 @@
 /* shadcn 的语义色全部落到我们已经有的纸/墨令牌上。
    刻意的映射（不是照抄它的默认值）：
    - card / popover 都用 --paper：设计上只有一种表面色，浮层靠细线与留白分层，不靠第二层底色
-   - accent 用 --wash：它的 accent 是 hover 底纹，不是我们产品语汇里的「铁胆墨蓝」
-   - radius 用发丝圆角 2px：控件需要一点"摸得着"的边，但绝不做大圆角 */
-:root {
+   - accent 用 --hover，作为选项的悬停底纹
+   - 两套主题分别解析语义变量，浮层会读到对应主题的色值 */
+:root,
+body.dark {
   --background: var(--paper);
   --foreground: var(--ink);
   --card: var(--paper);
@@ -22,17 +23,17 @@
   --secondary-foreground: var(--ink);
   --muted: var(--wash);
   --muted-foreground: var(--ink-soft);
-  --accent: var(--wash);
+  --accent: var(--hover);
   --accent-foreground: var(--ink);
   --destructive: var(--mark);
   --destructive-foreground: var(--paper);
-  --border: var(--rule);
-  --input: var(--rule);
+  --border: var(--line-strong);
+  --input: var(--line-strong);
   --ring: var(--focus);
   --radius: var(--radius-ctl);
 }
 
-@theme {
+@theme inline {
   --color-paper: var(--paper);
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
@@ -96,8 +97,11 @@ body {
   background: var(--select-focus);
 }
 
-/* 主题切换：旧画面原地不动，新主题像水波一样从按钮那一圈漫出去。
-   这是全站唯一一处超过 150ms 的动效——它是一次性事件，不是交互反馈。 */
+body.dark {
+  color-scheme: dark;
+}
+
+/* 主题切换：旧画面原地不动，新主题从点击处展开。 */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
@@ -149,18 +153,6 @@ kbd,
   letter-spacing: 0.02em;
 }
 
-/* 入场只有一次：打开文档时淡入上浮 6px */
-@keyframes rise-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 /* 点击开花：墨线小花，绽开即化。
    出现的位置由手决定，所以它不进正文、不占版面，只是一次呼吸式的回应。
    花瓣是描边 + 一丝淡墨，跟尾花、页边刻度同一套笔法。 */
@@ -170,8 +162,8 @@ kbd,
   height: 26px;
   margin: -13px 0 0 -13px;
   pointer-events: none;
-  z-index: 90;
-  animation: tp-bloom-life 900ms cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+  z-index: 3;
+  animation: tp-bloom-life 550ms var(--ease) forwards;
 }
 
 .tp-petal {
@@ -193,7 +185,7 @@ kbd,
   border-radius: 50% 50% 44% 44% / 62% 62% 38% 38%;
   background: color-mix(in srgb, var(--brand) 10%, transparent);
   transform-origin: 50% 100%;
-  animation: tp-petal-open 460ms cubic-bezier(0.18, 0.89, 0.32, 1.1) var(--delay, 0ms) both;
+  animation: tp-petal-open 300ms var(--ease) var(--delay, 0ms) both;
 }
 
 @keyframes tp-petal-open {
@@ -264,16 +256,4 @@ kbd,
   .cm-cursor {
     animation: none !important;
   }
-}
-
-/* shadcn 浮层的统一改法：遮罩用纸色（不用黑纱，夜墨下黑纱会把纸压成煤），
-   面板一律去阴影、发丝圆角——阴影是这套设计明确不要的，浮层靠"实一档的线"分层 */
-[data-slot='dialog-overlay'] {
-  background: color-mix(in srgb, var(--paper) 45%, transparent);
-}
-
-[data-slot='dialog-content'] {
-  box-shadow: none;
-  border-radius: var(--radius-ctl);
-  border-color: var(--line-strong);
 }

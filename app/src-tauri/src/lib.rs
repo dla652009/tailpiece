@@ -578,6 +578,10 @@ fn apply_window_state(window: &dyn WindowOps, saved: &WindowState) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // 检查更新：签名公钥与更新源写在 tauri.conf.json 的 plugins.updater 里
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        // 更新装完后重启应用（前端只调 relaunch，不碰进程权限）
+        .plugin(tauri_plugin_process::init())
         // 本地图片：markdown 里的相对路径在渲染前换成 tpimg:// 地址，这里读盘回字节
         .register_uri_scheme_protocol(IMAGE_SCHEME, |_app, request| serve_image(request.uri()))
         .manage(WindowMemory::default())

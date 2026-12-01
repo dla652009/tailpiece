@@ -26,11 +26,7 @@ interface Highlighter {
 }
 
 interface ShikiCore {
-  createCssVariablesTheme: (options: {
-    name: string
-    variablePrefix: string
-    variableDefaults?: boolean
-  }) => unknown
+  createCssVariablesTheme: typeof import('shiki/core').createCssVariablesTheme
   createHighlighterCore: (options: {
     themes: unknown[]
     langs: unknown[]
@@ -99,8 +95,13 @@ function engine(id: string): Promise<Highlighter> {
     const theme = shiki.createCssVariablesTheme({
       name: THEME,
       variablePrefix: '--shiki-',
-      variableDefaults: true,
     })
+    // 默认主题把数字、布尔、基本类型和常量名都映射到同一色。
+    theme.tokenColors?.push(
+      { scope: 'constant.numeric', settings: { foreground: 'var(--shiki-token-number)' } },
+      { scope: 'constant.language.boolean', settings: { foreground: 'var(--shiki-token-boolean)' } },
+      { scope: 'support.type.primitive', settings: { foreground: 'var(--shiki-token-keyword)' } },
+    )
     return shiki.createHighlighterCore({
       themes: [theme],
       langs: [grammar.default],
