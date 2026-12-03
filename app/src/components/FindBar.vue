@@ -121,6 +121,11 @@ function onKeydown(event: KeyboardEvent) {
   }
   else if (event.key === 'Enter') {
     event.preventDefault()
+    // 在替换框里回车 = 替换这一处；在查找框里回车 = 跳到下一处
+    if (event.target === elOf(replaceInput.value) && findStatus.total > 0 && !findStatus.error) {
+      replaceOne()
+      return
+    }
     if (event.shiftKey)
       prev()
     else
@@ -139,124 +144,182 @@ watch(() => findMemory.query, applyQuery)
 
 <template>
   <div class="findbar" role="search" :aria-label="t('find.region')" @keydown="onKeydown">
-    <div class="findbar__row">
-      <Input
-        ref="queryInput"
-        v-model="findMemory.query"
-        class="findbar__input"
-        :class="{ 'is-invalid': invalid }"
-        :placeholder="t('find.placeholder')"
-        :aria-label="t('find.query.aria')"
-        :aria-invalid="invalid || undefined"
-        spellcheck="false"
-        autocapitalize="off"
-        autocomplete="off"
-      />
-      <output
-        class="findbar__count"
-        :class="{ 'is-error': state === 'invalid', 'is-empty': state === 'empty' }"
-        aria-live="polite"
-      >
-        <template v-if="state === 'hit'">
-          <span class="findbar__cur">{{ findStatus.current }}</span><span class="findbar__total">/{{ findStatus.total }}</span>
-        </template>
-        <template v-else-if="state === 'empty'">
-          {{ t('find.empty') }}
-        </template>
-        <template v-else-if="state === 'invalid'">
-          {{ t('find.invalid') }}
-        </template>
-      </output>
-      <Button
-        variant="ghost"
-        class="findbar__btn"
-        :class="{ 'is-on': findMemory.regex }"
-        :aria-pressed="findMemory.regex"
-        :title="t('find.regex')"
-        :aria-label="t('find.regex')"
-        @click="toggleRegex"
-      >
-        .*
-      </Button>
-      <Button
-        variant="ghost"
-        class="findbar__btn findbar__btn--icon"
-        :disabled="state !== 'hit'"
-        :title="t('find.prev.title', { keys: 'Shift+Enter' })"
-        :aria-label="t('find.prev')"
-        @click="prev"
-      >
-        <ChevronUp />
-      </Button>
-      <Button
-        variant="ghost"
-        class="findbar__btn findbar__btn--icon"
-        :disabled="state !== 'hit'"
-        :title="t('find.next.title', { keys: 'Enter' })"
-        :aria-label="t('find.next')"
-        @click="next"
-      >
-        <ChevronDown />
-      </Button>
-      <Button
-        variant="ghost"
-        class="findbar__btn"
-        :class="{ 'is-on': replacing }"
-        :aria-pressed="replacing"
-        :title="t('find.replace')"
-        :aria-label="t('find.replace')"
-        @click="toggleReplace"
-      >
-        {{ t('find.replace') }}
-      </Button>
-      <Button variant="ghost" class="findbar__btn findbar__btn--icon" :title="t('find.close.title', { keys: 'Esc' })" :aria-label="t('find.close')" @click="emit('close')">
-        <X />
-      </Button>
-    </div>
+    <div class="findbar__inner">
+      <div class="findbar__row">
+        <Input
+          ref="queryInput"
+          v-model="findMemory.query"
+          class="findbar__input"
+          :class="{ 'is-invalid': invalid }"
+          :placeholder="t('find.placeholder')"
+          :aria-label="t('find.query.aria')"
+          :aria-invalid="invalid || undefined"
+          spellcheck="false"
+          autocapitalize="off"
+          autocomplete="off"
+        />
+        <output
+          class="findbar__count"
+          :class="{ 'is-error': state === 'invalid', 'is-empty': state === 'empty' }"
+          aria-live="polite"
+        >
+          <template v-if="state === 'hit'">
+            <span class="findbar__cur">{{ findStatus.current }}</span><span class="findbar__total">/{{ findStatus.total }}</span>
+          </template>
+          <template v-else-if="state === 'empty'">
+            {{ t('find.empty') }}
+          </template>
+          <template v-else-if="state === 'invalid'">
+            {{ t('find.invalid') }}
+          </template>
+        </output>
+        <div class="findbar__tools">
+          <Button
+            variant="ghost"
+            class="findbar__btn"
+            :class="{ 'is-on': findMemory.regex }"
+            :aria-pressed="findMemory.regex"
+            :title="t('find.regex')"
+            :aria-label="t('find.regex')"
+            @click="toggleRegex"
+          >
+            .*
+          </Button>
+          <Button
+            variant="ghost"
+            class="findbar__btn findbar__btn--icon"
+            :disabled="state !== 'hit'"
+            :title="t('find.prev.title', { keys: 'Shift+Enter' })"
+            :aria-label="t('find.prev')"
+            @click="prev"
+          >
+            <ChevronUp />
+          </Button>
+          <Button
+            variant="ghost"
+            class="findbar__btn findbar__btn--icon"
+            :disabled="state !== 'hit'"
+            :title="t('find.next.title', { keys: 'Enter' })"
+            :aria-label="t('find.next')"
+            @click="next"
+          >
+            <ChevronDown />
+          </Button>
+          <span class="findbar__sep" aria-hidden="true" />
+          <Button
+            variant="ghost"
+            class="findbar__btn findbar__btn--word"
+            :class="{ 'is-on': replacing }"
+            :aria-pressed="replacing"
+            :title="t('find.replace')"
+            :aria-label="t('find.replace')"
+            @click="toggleReplace"
+          >
+            {{ t('find.replace') }}
+          </Button>
+          <Button
+            variant="ghost"
+            class="findbar__btn findbar__btn--icon"
+            :title="t('find.close.title', { keys: 'Esc' })"
+            :aria-label="t('find.close')"
+            @click="emit('close')"
+          >
+            <X />
+          </Button>
+        </div>
+      </div>
 
-    <div v-if="replacing" class="findbar__row">
-      <Input
-        ref="replaceInput"
-        v-model="findMemory.replace"
-        class="findbar__input"
-        :placeholder="t('find.replace.placeholder')"
-        :aria-label="t('find.replace.aria')"
-        spellcheck="false"
-        autocomplete="off"
-      />
-      <Button variant="ghost" class="findbar__btn" :disabled="state !== 'hit'" @click="replaceOne">
-        {{ t('find.replace') }}
-      </Button>
-      <Button variant="ghost" class="findbar__btn" :disabled="state !== 'hit'" @click="replaceAllNow">
-        {{ t('find.replaceAll') }}
-      </Button>
+      <div v-if="replacing" class="findbar__row findbar__row--replace">
+        <Input
+          ref="replaceInput"
+          v-model="findMemory.replace"
+          class="findbar__input"
+          :placeholder="t('find.replace.placeholder')"
+          :aria-label="t('find.replace.aria')"
+          spellcheck="false"
+          autocomplete="off"
+        />
+        <div class="findbar__tools">
+          <Button variant="ghost" class="findbar__btn findbar__btn--word" :disabled="state !== 'hit'" @click="replaceOne">
+            {{ t('find.replace') }}
+          </Button>
+          <Button variant="ghost" class="findbar__btn findbar__btn--word" :disabled="state !== 'hit'" @click="replaceAllNow">
+            {{ t('find.replaceAll') }}
+          </Button>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-/* 这条是「窗口镀层」而不是纸：条底用 --chrome（和标题栏同一档），
-   输入框才落回纸色——一层壳、一层纸，代码块里也是这么分的。 */
+/* 悬浮在正文右上角：不占版面，开合都不会把文字顶下去。
+   外层只负责定位，不接点击（卡片自己接），压在正文上的那一片仍然能选中文字。 */
 .findbar {
-  flex: none;
-  background: var(--chrome);
-  border-bottom: 1px solid var(--line-strong);
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 12;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+  /* 唤出时只有一档淡入 + 2px 落位：不缩放、不弹跳，键盘按下去就能开始打字 */
+  animation: findbar-in var(--dur) var(--ease-out) both;
 }
+
+/* 面板本体：一层窗棂色 + 发丝边，输入框在最左、动作贴右，两行左边界对齐 */
+.findbar__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--chrome);
+  /* 浮在纸面上：只这枚卡片吃点击 */
+  pointer-events: auto;
+}
+
 .findbar__row {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 6px 12px;
+  gap: 4px;
 }
-.findbar__row + .findbar__row {
-  border-top: 1px solid var(--rule);
+
+.findbar__tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
 }
-/* 输入框是条上唯一有框的东西：一枚贴在纸上的方框，边比条的分隔线实一档 */
+
+/* 导航与「替换」之间一道发丝线：分组不靠底色 */
+.findbar__sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--rule);
+}
+
+@keyframes findbar-in {
+  from {
+    opacity: 0;
+    translate: 0 -2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .findbar {
+    animation: none;
+  }
+}
+/* 输入框是这条上唯一有框的东西：一枚贴在纸上的方框，边比条的分隔线实一档。
+   两行同宽，替换框才和查找框左右对齐。 */
 .findbar :deep(.findbar__input) {
-  flex: 0 1 auto;
-  width: min(320px, 42vw);
+  flex: none;
+  width: min(300px, 44vw);
   min-width: 132px;
   height: 26px;
   padding: 0 8px;
@@ -279,8 +342,8 @@ watch(() => findMemory.query, applyQuery)
 /* 计数是一位数一条：当前命中用正文墨色压一档，总数淡下去 */
 .findbar__count {
   flex: none;
-  min-width: 6ch;
-  padding: 0 4px;
+  min-width: 5.5ch;
+  padding: 0 3px 0 5px;
   color: var(--ink-faint);
   font-family: var(--font-sans);
   font-size: 11px;
@@ -320,6 +383,13 @@ watch(() => findMemory.query, applyQuery)
 }
 .findbar :deep(.findbar__btn--icon) {
   padding: 0;
+}
+/* 文字按钮：这不是代码，用界面字，尺寸回到 11.5px，别一格 mono 把整条拉硬 */
+.findbar :deep(.findbar__btn--word) {
+  padding: 0 8px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
 }
 /* 图标是一套描边，不是字形：1.5 看着才像笔画的 */
 .findbar :deep(.findbar__btn svg) {

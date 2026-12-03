@@ -672,6 +672,8 @@
 
 .tp-code-body code {
   font: inherit;
+  /* 异步高亮回来时从淡到实（code.ts 里把 opacity 从 .55 拨回 1） */
+  transition: opacity var(--dur) var(--ease-out);
 }
 
 /* 点进来编辑时才挂 contenteditable：平时是纯渲染，不进 tab 序列也不抢键盘 */
@@ -709,4 +711,21 @@
 /* 正在编辑的代码框：边框压深一档，告诉用户"这块现在是活的" */
 .tp-code[data-editing='1'] {
   border-color: var(--line-strong);
+}
+
+/* 折叠后的省略号淡进来：配合页边那 170ms 的 FLIP，收起的不只是"消失" */
+.cm-foldPlaceholder {
+  animation: fold-placeholder-in var(--dur) var(--ease-out) both;
+}
+
+@keyframes fold-placeholder-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-foldPlaceholder {
+    animation: none;
+  }
 }

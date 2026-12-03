@@ -5,9 +5,18 @@ import { bracketMatching, syntaxHighlighting } from '@codemirror/language'
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightSpecialChars, keymap, rectangularSelection } from '@codemirror/view'
 import { escapeFind, findExtension, openFindCommand, stepNext, stepPrevious } from './find'
 import { headingFolding, toggleFoldAtCursor, unfoldAll } from './fold'
-import { marginNumbers } from './gutter'
+import { animateFold, marginNumbers } from './gutter'
 import { markdownKeymap } from './keymap'
 import { markdownHighlight, markdownTheme } from './theme'
+
+/** 折叠命令套一层过渡；不可折时照旧把按键让出去 */
+function withFoldMotion(view: EditorView, run: () => boolean): boolean {
+  let handled = false
+  animateFold(view, () => {
+    handled = run()
+  })
+  return handled
+}
 
 /** CM6 装配：basicSetup 的裁剪版，只留纯文本编辑真正需要的那些 */
 export function createEditorExtensions(): Extension[] {
@@ -34,9 +43,9 @@ export function createEditorExtensions(): Extension[] {
       { key: 'Mod-g', run: stepNext, preventDefault: true },
       { key: 'Shift-Mod-g', run: stepPrevious, preventDefault: true },
       { key: 'Escape', run: escapeFind },
-      // 折叠：Shift-Mod-[ 开合当前标题，Shift-Mod-] 全部展开
-      { key: 'Shift-Mod-[', run: toggleFoldAtCursor, preventDefault: true },
-      { key: 'Shift-Mod-]', run: unfoldAll, preventDefault: true },
+      // 折叠：Shift-Mod-[ 开合当前标题，Shift-Mod-] 全部展开（与页边同一套过渡）
+      { key: 'Shift-Mod-[', run: view => withFoldMotion(view, () => toggleFoldAtCursor(view)), preventDefault: true },
+      { key: 'Shift-Mod-]', run: view => withFoldMotion(view, () => unfoldAll(view)), preventDefault: true },
       ...defaultKeymap,
       ...markdownKeymap,
       indentWithTab,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DocTab } from '../lib/tabs'
 import type { ViewMode } from '../shared/contracts'
-import { Ellipsis, Minus, Search, Square, X } from '@lucide/vue'
+import { Minus, Search, Settings2, Square, X } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { useLang } from '../i18n/vue'
@@ -23,7 +23,7 @@ const emit = defineEmits<{
   openFile: []
   openRecent: []
   openFind: []
-  openCommand: []
+  openSettings: []
   cycleViewMode: []
   selectTab: [index: number, keepTabFocus?: boolean]
   closeTab: [index: number]
@@ -319,13 +319,12 @@ defineExpose({ moveIndicator, focusActiveTab })
         <Button
           variant="ghost"
           class="act utility"
-          :title="`${t('palette.dialog')} · ${combo('K')}`"
-          :aria-label="t('palette.dialog')"
-          :aria-keyshortcuts="ariaCombo('K')"
-          @click="emit('openCommand')"
+          :title="`${t('set.title')} · ${combo(',')}`"
+          :aria-label="t('set.title')"
+          :aria-keyshortcuts="ariaCombo(',')"
+          @click="emit('openSettings')"
         >
-          <Ellipsis aria-hidden="true" />
-          <kbd class="key" aria-hidden="true">{{ MAC ? '⌘K' : 'Ctrl K' }}</kbd>
+          <Settings2 aria-hidden="true" />
         </Button>
       </div>
 
@@ -526,6 +525,23 @@ defineExpose({ moveIndicator, focusActiveTab })
   font-weight: 400;
   color: var(--ink-faint);
   border-radius: var(--radius-ctl);
+  /* 按下缩 3%：手指按住的那一下有回应，松手 150ms 弹回 */
+  transition:
+    color var(--dur) var(--ease),
+    background var(--dur) var(--ease),
+    scale 160ms var(--ease-out);
+}
+
+.actions :deep(.act:active),
+.actions :deep(.win:active) {
+  scale: 0.97;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actions :deep(.act:active),
+  .actions :deep(.win:active) {
+    scale: 1;
+  }
 }
 
 .actions :deep(.act:hover),
@@ -587,29 +603,6 @@ defineExpose({ moveIndicator, focusActiveTab })
   width: 15px;
   height: 15px;
   stroke-width: 1.5;
-}
-
-/* 命令面板那枚键帽：宽窗才露出来，窄窗只留图标（title 里仍有快捷键） */
-.actions :deep(.act:has(.key)) {
-  width: auto;
-  gap: 6px;
-  padding: 0 7px 0 8px;
-}
-.actions :deep(.key) {
-  height: 16px;
-  min-width: 0;
-  padding: 0 4px;
-  font-size: 9.5px;
-  color: var(--ink-faint);
-}
-@media (width < 900px) {
-  .actions :deep(.key) {
-    display: none;
-  }
-  .actions :deep(.act:has(.key)) {
-    width: var(--ctl-h);
-    padding: 0;
-  }
 }
 
 /* 窗口三键比工具轻一档：14px、1.4 描边，与系统标题栏的克制感对齐 */

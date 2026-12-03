@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { MessageKey } from '../i18n'
-import { ref, watch } from 'vue'
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
+import { ref } from 'vue'
+import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { useLang } from '../i18n/vue'
 
 /**
@@ -10,7 +10,7 @@ import { useLang } from '../i18n/vue'
  *
  * 只做一件事——在「要离开当前文档」时把选择权交回去。刻意不塞第三个以上的按钮。
  */
-const props = defineProps<{
+defineProps<{
   open: boolean
   titleKey: MessageKey
   messageKey: MessageKey
@@ -27,19 +27,14 @@ const emit = defineEmits<{
 const { t } = useLang()
 
 /**
- * 按下三个按钮里的任一一个，组件内部会顺手把自己关掉；
- * 用这个标记把「用户选了」和「用户按 Esc」区分开，别把选择重复报一遍。
+ * 三个选择用原生按钮：`AlertDialogAction` 自带「点完就关」，
+ * 它和我们的点击处理器谁先跑不确定——先跑就会把这次点击当成取消，
+ * 于是「丢弃」看着点了却没反应。开关一律交给父级的 `open`，
+ * 这里只负责把选择报上去；Esc / 点遮罩仍然由 AlertDialog 走 `update:open`。
  */
-const settled = ref(false)
-const saveButton = ref<InstanceType<typeof AlertDialogAction> | null>(null)
-
-watch(() => props.open, (open) => {
-  if (open)
-    settled.value = false
-})
+const saveButton = ref<HTMLButtonElement | null>(null)
 
 function act(kind: 'save' | 'discard') {
-  settled.value = true
   if (kind === 'save')
     emit('save')
   else
@@ -47,17 +42,13 @@ function act(kind: 'save' | 'discard') {
 }
 
 function onOpenChange(value: boolean) {
-  if (value)
-    return
-  if (!settled.value)
+  if (!value)
     emit('cancel')
-  settled.value = false
 }
 
 function focusSave(event: Event) {
   event.preventDefault()
-  const el = saveButton.value?.$el as HTMLElement | undefined
-  el?.focus()
+  saveButton.value?.focus()
 }
 </script>
 
@@ -77,15 +68,15 @@ function focusSave(event: Event) {
         </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter class="confirm__actions">
-        <AlertDialogCancel class="confirm__ghost h-7 px-3 text-xs font-normal focus-visible:ring-0" @click="settled = true; emit('cancel')">
+        <button type="button" class="confirm__ghost" @click="emit('cancel')">
           {{ t('app.unsaved.cancel') }}
-        </AlertDialogCancel>
-        <AlertDialogAction class="confirm__ghost confirm__ghost--mark h-7 px-3 text-xs font-normal focus-visible:ring-0" @click.prevent="act('discard')">
+        </button>
+        <button type="button" class="confirm__ghost confirm__ghost--mark" @click="act('discard')">
           {{ t('app.unsaved.discard') }}
-        </AlertDialogAction>
-        <AlertDialogAction ref="saveButton" class="confirm__primary h-7 px-3 text-xs font-normal focus-visible:ring-0" @click.prevent="act('save')">
+        </button>
+        <button ref="saveButton" type="button" class="confirm__primary" @click="act('save')">
           {{ t('app.unsaved.save') }}
-        </AlertDialogAction>
+        </button>
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>
@@ -107,8 +98,14 @@ function focusSave(event: Event) {
    底色与字色写在无层级的 scoped 规则里，才能盖住 shadcn 按钮自带的 dark: 变体
    （那一套是它自己的黑底按钮，和这套纸墨不搭）。 */
 .confirm__actions :deep(button) {
+  height: var(--ctl-h-sm);
+  padding: 0 12px;
   border: 1px solid var(--line-strong);
+  border-radius: var(--radius-ctl);
   box-shadow: none;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
   transition:
     background-color var(--dur) var(--ease),
     border-color var(--dur) var(--ease);
@@ -131,6 +128,12 @@ function focusSave(event: Event) {
 }
 .confirm__actions :deep(.confirm__primary) {
   border-color: var(--brand);
+  color: var(--paper);
+  background: var(--brand);
+}
+.confirm__actions :deep(.confirm__primary:hover) {
+  color: var(--paper);
+  background: var(--ink);
 }
 /* 键盘落点：2px 实色环（--focus），三颗按钮走同一支笔 */
 .confirm__actions :deep(button:focus-visible) {

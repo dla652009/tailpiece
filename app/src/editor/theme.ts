@@ -78,51 +78,56 @@ export const markdownTheme = EditorView.theme({
   },
   '.cm-margin-num:hover': { opacity: '1' },
 
-  /* 页边折叠三角：标题行才有，位置比行号更贴近正文，因为它伸向标题自己。
-     字形 9px 很小，但热区必须够大——1.9em×行高（约 30×30），点得到才算有入口。 */
+  /* 折叠开关：标题行左侧一笔细 chevron。
+     平时很低，摸上去才立起来；折起来的那几节保持可见（那是你必须能撤销的状态）。 */
   '.cm-fold-mark': {
     position: 'absolute',
-    left: '-30px',
-    top: '0',
+    left: '-27px',
+    // 行盒中线：h1 的行高比正文高，钉 top 会偏上
+    top: '50%',
+    translate: '0 -50%',
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    width: '28px',
-    height: '30px',
-    borderRadius: '2px',
-    fontFamily: 'var(--font-sans)',
-    fontSize: '11px',
-    lineHeight: '1',
+    width: '24px',
+    height: '26px',
+    borderRadius: '3px',
     color: 'var(--ink-faint)',
-    opacity: '0.5',
+    opacity: '0.28',
     cursor: 'pointer',
     userSelect: 'none',
     transition: 'opacity var(--dur) var(--ease), color var(--dur) var(--ease), background-color var(--dur) var(--ease)',
   },
-  '.cm-fold-mark:hover': { opacity: '1', color: 'var(--ink)', backgroundColor: 'var(--hover)' },
-  '.cm-fold-mark.is-folded': { opacity: '0.68', color: 'var(--ink-soft)' },
-  /* 三角用 border 拼出来：任何字体、任何缩放都是清晰的实心三角 */
-  '.cm-fold-mark::before': {
-    content: '""',
-    width: '0',
-    height: '0',
-    borderLeft: '4.5px solid currentColor',
-    borderTop: '3.6px solid transparent',
-    borderBottom: '3.6px solid transparent',
-    transform: 'rotate(90deg)',
-    transition: 'transform var(--dur) var(--ease)',
+  '.cm-fold-mark svg': {
+    width: '12px',
+    height: '12px',
+    display: 'block',
+    // 收起时朝下，展开时朝右；转的是图标本身，热区不动
+    transform: 'rotate(0deg)',
+    transition: 'transform var(--dur) var(--ease-out)',
   },
-  '.cm-fold-mark.is-folded::before': { transform: 'rotate(0deg)' },
+  '.cm-fold-mark:not(.is-folded) svg': { transform: 'rotate(90deg)' },
+  // 鼠标扫到标题那一行就亮起来：不必先瞄准一枚 24px 的小方块
+  '.cm-line:hover .cm-fold-mark': { opacity: '0.85', color: 'var(--ink-soft)' },
+  '.cm-fold-mark:hover': { opacity: '1', color: 'var(--ink)', backgroundColor: 'var(--hover)' },
+  '.cm-fold-mark:focus-visible': {
+    opacity: '1',
+    color: 'var(--ink)',
+    outline: '2px solid var(--focus)',
+    outlineOffset: '1px',
+  },
+  '.cm-fold-mark.is-folded': { opacity: '0.8', color: 'var(--ink-soft)' },
 
-  /* 折叠后的占位符：不给底色，只当一个安静的省略号（对比度够看得见就行） */
+  /* 折叠后的占位符：一枚安静的省略号，不给底色、不加框 */
   '.cm-foldPlaceholder': {
-    margin: '0 0.2em',
-    padding: '0 0.2em',
-    color: 'var(--ink-soft)',
+    margin: '0 0.22em',
+    padding: '0',
+    color: 'var(--ink-faint)',
     backgroundColor: 'transparent',
     border: 'none',
-    fontFamily: 'var(--font-mono)',
-    fontSize: '0.85em',
+    fontFamily: 'var(--font-serif)',
+    fontSize: '0.95em',
+    letterSpacing: '0.08em',
   },
 
   /* 查找命中：底纹是 wash，当前命中用 --brand 压实 */

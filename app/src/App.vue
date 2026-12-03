@@ -809,7 +809,7 @@ watch(settings, async (value) => {
       @open-file="open"
       @open-recent="openPalette('file')"
       @open-find="editor?.openFind()"
-      @open-command="openPalette()"
+      @open-settings="settingsOpen = true"
       @select-tab="selectTab"
       @close-tab="closeTab"
     />
@@ -919,6 +919,21 @@ watch(settings, async (value) => {
   width: min(720px, calc(100% - 3rem));
   margin-inline: auto;
   padding-block: clamp(42px, 13vh, 120px) 36px;
+  /* 空白页只在"回到空态"时出现，不是天天见的画面：给它 240ms 的落笔感 */
+  animation: empty-in 240ms var(--ease-out) both;
+}
+
+@keyframes empty-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .empty {
+    animation: none;
+  }
 }
 .empty__lead {
   margin: 0;

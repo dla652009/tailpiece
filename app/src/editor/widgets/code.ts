@@ -213,7 +213,12 @@ function paint(code: HTMLElement, text: string, lang: string): void {
     // 用户正在里面打字：别把 DOM 换掉（光标会跳、IME 会断）
     if (code.closest('.tp-code')?.getAttribute('data-editing') === '1')
       return
+    // 分色回来时淡入一档：纯文本先上屏、颜色随后接上，不该是一次"跳变"
+    code.style.opacity = '0.55'
     code.replaceChildren(frag)
+    requestAnimationFrame(() => {
+      code.style.opacity = '1'
+    })
   })
 }
 

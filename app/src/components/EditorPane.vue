@@ -134,6 +134,19 @@ function syncContent(next: string, restore?: { selection: number, scrollTop: num
   if (findStatus.active)
     syncFindStatus(instance.state)
   emitHeadings()
+  swapIn(instance.dom)
+}
+
+/**
+ * 换文档时的 170ms 淡入：只是"这一页换掉了"的一声确认。
+ * 打字、滚动、光标移动一律不经过这里，所以不会出现输入被拖慢的观感。
+ */
+function swapIn(dom: HTMLElement) {
+  dom.classList.remove('pane-swap')
+  // 强制回流，同一个文件连着换两次也能重新触发
+  void dom.offsetWidth
+  dom.classList.add('pane-swap')
+  dom.addEventListener('animationend', () => dom.classList.remove('pane-swap'), { once: true })
 }
 
 onMounted(() => {
@@ -243,16 +256,18 @@ defineExpose(api)
 
 <template>
   <div class="pane-root">
-    <FindBar v-if="findStatus.active" :get-view="() => view" @close="closeFind" />
     <div class="pane-body">
       <div ref="host" class="pane" />
       <MarginMarks :view="view" :headings="headingsList" :jump="gotoPos" />
+      <!-- 浮在正文右上角；锚在这层，才不会跑到标题栏上去 -->
+      <FindBar v-if="findStatus.active" :get-view="() => view" @close="closeFind" />
     </div>
   </div>
 </template>
 
 <style scoped>
 .pane-root {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -264,6 +279,24 @@ defineExpose(api)
 }
 .pane {
   height: 100%;
+}
+
+/* 换文档：淡入 + 一像素上浮，像翻过一页。只由 setContent 触发（见 swapIn） */
+.pane.pane-swap {
+  animation: pane-swap var(--dur-swap) var(--ease-out) both;
+}
+
+@keyframes pane-swap {
+  from {
+    opacity: 0.55;
+    translate: 0 3px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pane.pane-swap {
+    animation: none;
+  }
 }
 
 /* 专注模式下页边不跟着压暗，否则会显得凭空浮出；行号本就只在当前块出现 */

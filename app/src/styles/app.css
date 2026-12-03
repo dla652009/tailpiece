@@ -101,6 +101,45 @@ body.dark {
   color-scheme: dark;
 }
 
+/* —— 浮层入场：只淡入 + 发丝级缩放，不动位置 ——
+   `scale` 与 `translate` 是两个独立属性，面板靠 translate 居中，不会被这里顶偏。 */
+[data-slot='dialog-content'],
+[data-slot='alert-dialog-content'] {
+  transition:
+    opacity var(--dur) var(--ease-out),
+    scale var(--dur) var(--ease-out);
+}
+
+@starting-style {
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'] {
+    opacity: 0;
+    scale: 0.995;
+  }
+}
+
+/* 遮罩跟着一起淡：一层纸压上来，不该是"啪"一下 */
+[data-slot='dialog-overlay'],
+[data-slot='alert-dialog-overlay'] {
+  transition: opacity var(--dur) var(--ease-out);
+}
+
+@starting-style {
+  [data-slot='dialog-overlay'],
+  [data-slot='alert-dialog-overlay'] {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @starting-style {
+    [data-slot='dialog-content'],
+    [data-slot='alert-dialog-content'] {
+      scale: 1;
+    }
+  }
+}
+
 /* 主题切换：旧画面原地不动，新主题从点击处展开。 */
 ::view-transition-old(root),
 ::view-transition-new(root) {

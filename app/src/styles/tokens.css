@@ -47,7 +47,10 @@
   --text-size: 17px;
 
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  /* 入场用的强 ease-out：一开始就走，尾巴才慢下来，比默认 ease 松手更利落 */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --dur: 150ms;
+  --dur-swap: 170ms;
   --titlebar-h: 38px;
   /* 版心：48 汉字封顶，留白只由窗口决定（两侧各 4.5rem）——再宽中文行长就不好读了。
      --measure-user 由设置面板写入（行内样式），这里只负责"封顶 + 随窗口收窄"两级退化：
